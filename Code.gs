@@ -37,6 +37,8 @@ var SHEET_SUSI    = '수시_대학자료';              // 수시 지원 이력 
 
 var TARGET_KEYWORDS = ['학생', '목표'];          // '학생목표', '1학년 학생 목표' 등도 인식
 var TRANSFER_KEYWORDS = ['전입생'];
+var SHEET_ENTRANCE = '입학성적';                 // 입학 성적 (선생님이 만든 시트 · 2026.11.24) — 학번 | 반 | 번호 | 이름 | 백분위 점수 | 석차
+var ENTRANCE_KEYWORDS = ['입학'];
 var SHEET_RATIO = '내신_반영비율';                 // 1·2차 시험 변환점에 1차·2차 비율만 씁니다
 var RATIO_KEYWORDS = ['반영비율'];              // '전입생성적', '전입생 성적' 등도 인식
 var TGRADE_KEYWORDS = ['목표등급'];              // '목표등급표' 등도 인식 ('학생 목표'와 안 겹칩니다)
@@ -1042,6 +1044,8 @@ function ALL_SHEETS_() {
   var list = CARD_SHEETS_();
   list.push({ key: 'tgrade', name: SHEET_TGRADE, keywords: TGRADE_KEYWORDS });
   list.push({ key: 'tuniv',  name: SHEET_TUNIV,  keywords: TUNIV_KEYWORDS });
+  // 입학성적 — 통합 성적 관리 「학생 추적 관찰」 (2026.11.24). 묶음으로 읽어 왕복은 안 늡니다. 없으면 null.
+  list.push({ key: 'entrance', name: SHEET_ENTRANCE, keywords: ENTRANCE_KEYWORDS });
   MOCK_SHEETS.forEach(function (cfg) {
     list.push({ key: cfg.key, name: cfg.name, keywords: cfg.keywords });
   });
@@ -1875,6 +1879,14 @@ function apiGetAll_(req, user) {
     }
   });
 
+  // 6. 입학성적 (2026.11.24) — 반·번호로 맞춰 st.en = [백분위 점수, 석차] (사용자 결정 「반·번호로」)
+  //    지금 명단에 없는 학생(전출 등)은 새로 만들지 않습니다. 석차 총원은 석차가 적힌 줄 수.
+  var ent = parseEntrance_(data.entrance);
+  ent.rows.forEach(function (e) {
+    var est = index[e.c + '-' + e.n];
+    if (est) est.en = [e.pct, e.rank];
+  });
+
   // 이름도 성적도 목표도 상담도 **하나도 없는 줄**은 빼냅니다 (명렬표를 넉넉히 만들어 남은 빈 줄).
   // 카드(buildClassCards_)와 같은 기준입니다. 이름이 다 적혀 있는 시트에서는 아무도 빠지지 않습니다.
   list = list.filter(function (st) { return !emptyStudent_(st); });
@@ -1888,9 +1900,66 @@ function apiGetAll_(req, user) {
     mockSubjects: MOCK_SUBJECTS,
     mockMonths:   MOCK_SHEETS.map(function (x) { return { key: x.key, label: x.label }; }),
     students:     list,
+    entrance:     ent.missing ? { missing: true } : { n: ent.total, rows: ent.rows.length },
     updated:      nowStr_()
   });
 }
+
+/**
+ * 입학성적 시트를 읽습니다 (2026.11.24 · 학생 추적 관찰).
+ *   1행 제목(「2026 1학년 입학 성적」) · 2행 머리글 「학번 | 반 | 번호 | 이름 | 백분위 점수 | 석차」 · 3행부터 학생.
+ *   머리글 줄은 「반」 칸과 「번호」 칸이 함께 있는 첫 줄로 찾고, 열은 머리글 이름으로 찾습니다
+ *   (못 찾으면 B 반 · C 번호 · D 이름 · E 백분위 · F 석차). 반·번호가 숫자가 아닌 줄은 건너뜁니다.
+ * 돌려주는 것 : { missing, rows:[{c,n,nm,pct,rank}], total(석차가 적힌 줄 수), head, cols }
+ */
+function parseEntrance_(v) {
+  var out = { missing: !v, rows: [], total: 0, head: -1, cols: null };
+  if (!v) return out;
+  var cols = { c: 1, n: 2, nm: 3, pct: 4, rank: 5 }, head = -1;
+  for (var r = 0; r < Math.min(v.length, 10) && head < 0; r++) {
+    var row = v[r] || [], cc = -1, nc = -1;
+    for (var j = 0; j < row.length; j++) {
+      var t = String(row[j] == null ? '' : row[j]).replace(/\s/g, '');
+      if (t === '반') cc = j;
+      else if (t.indexOf('번호') >= 0 && nc < 0) nc = j;
+    }
+    if (cc >= 0 && nc >= 0) {
+      head = r; cols.c = cc; cols.n = nc;
+      for (var k = 0; k < row.length; k++) {
+        var h = String(row[k] == null ? '' : row[k]).replace(/\s/g, '');
+        if (h === '이름' || h === '성명') cols.nm = k;
+        else if (h.indexOf('백분위') >= 0) cols.pct = k;
+        else if (h.indexOf('석차') >= 0) cols.rank = k;
+      }
+    }
+  }
+  out.head = head; out.cols = cols;
+  for (var i = (head >= 0 ? head + 1 : 0); i < v.length; i++) {
+    var e = v[i] || [];
+    var c = toInt_(e[cols.c]), n = toInt_(e[cols.n]);
+    if (isNaN(c) || isNaN(n) || !n) continue;
+    var pct = cellVal_(e[cols.pct]), rank = cellVal_(e[cols.rank]);
+    pct = (pct === '' || pct === null || isNaN(Number(pct))) ? '' : Number(pct);
+    rank = (rank === '' || rank === null || isNaN(Number(rank))) ? '' : Number(rank);
+    if (rank !== '') out.total++;
+    out.rows.push({ c: c, n: n, nm: String(e[cols.nm] || '').trim(), pct: pct, rank: rank });
+  }
+  return out;
+}
+
+/** 편집기에서 실행 — 입학성적 시트를 어떻게 읽었는지 로그로 봅니다 */
+function check입학성적() {
+  var ss = getSpreadsheet_();
+  if (!ss) { Logger.log('❌ 스프레드시트를 열 수 없습니다.'); return; }
+  var sh = findSheet_(ss, SHEET_ENTRANCE, ENTRANCE_KEYWORDS);
+  if (!sh) { Logger.log("❌ '" + SHEET_ENTRANCE + "' 시트를 찾지 못했습니다. 탭 이름에 「입학」 이 들어가야 합니다."); return; }
+  var e = parseEntrance_(sh.getDataRange().getValues());
+  Logger.log('✅ [' + sh.getName() + '] 머리글 줄 = ' + (e.head + 1) + '행 · 열 : 반 ' + colName_(e.cols.c + 1) + ' · 번호 ' + colName_(e.cols.n + 1) +
+             ' · 이름 ' + colName_(e.cols.nm + 1) + ' · 백분위 ' + colName_(e.cols.pct + 1) + ' · 석차 ' + colName_(e.cols.rank + 1));
+  Logger.log('   학생 ' + e.rows.length + '줄 · 석차가 적힌 줄 ' + e.total + '개 (상위 % 를 낼 때 이 수로 나눕니다)');
+  e.rows.slice(0, 3).forEach(function (x) { Logger.log('   예) ' + x.c + '반 ' + x.n + '번 · 백분위 ' + x.pct + ' · 석차 ' + x.rank); });
+}
+
 
 
 /** getAll 의 학생 한 줄이 완전히 빈 줄인가 (이름·성적·목표·상담·모의고사 모두 없음) */
@@ -2162,7 +2231,7 @@ var SUSI_JH_MAX_ = 8;
 /* 이 Code.gs 의 버전. 화면(index.html)의 PAGE_VER 와 짝이 맞아야 합니다.
    「고쳤는데 화면이 그대로다」 의 원인은 거의 늘 새 버전 배포를 안 한 것이라,
    ping 응답에 실어 보내 화면이 스스로 알아채게 합니다. */
-var APP_VER = '2026-10-02b';
+var APP_VER = '2026-11-24';
 
 /**
  * 아무 칸에서나 4자리 연도를 뽑아냅니다.
