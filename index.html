@@ -5876,7 +5876,8 @@ function renderTrack(){
     const k=tr.getAttribute('data-k');trkOpen=trkOpen===k?null:k;renderTrack();});
   if(trkOpen){const r=list.find(x=>x.s.ban+'-'+x.s.num===trkOpen);if(r)trkDrawChart(r,slots);}
 }
-window.trkGo=async (c,n)=>{try{await changeClass(c);await selectStudent(n);}catch(e){}};
+// changeClass() 는 인자를 안 받고 반 고르기 칸의 값을 읽습니다 — 그 칸을 먼저 바꿔야 다른 반 학생으로 갑니다 (2026.12.13 고침)
+window.trkGo=async (c,n)=>{try{if(Number(c)!==Number(currentClass)){document.getElementById('class-select').value=c;await changeClass();}await selectStudent(n);}catch(e){}};
 
 /* ═══════════ 불러오기 ═══════════ */
 let statsLoaded=false, statsLoading=false;
