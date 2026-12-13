@@ -1753,7 +1753,7 @@ function renderStudentGrid() {
                 <span class="text-[10px] text-slate-400 font-mono">${escapeHtml(s.lastCounselingDate || '기록 없음')}</span>
             </div>
             <div class="text-lg font-bold text-slate-900 mb-1 flex items-center justify-between gap-2">
-                <span>${escapeHtml(s.name)}</span>
+                <span>${escapeHtml(s.name)}${isDropped(s.classNum || currentClass, s.number) ? DROP_TAG : ''}</span>
                 ${historyBadge}
             </div>
             ${avgLine}
@@ -1773,6 +1773,21 @@ function renderStudentGrid() {
      · 모의  = 직전 회차 → 최근 회차   (두 번 다 본 과목만)
    전입생이 이전 학교에서 받아 온 성적은 우리 학교 시험이 아니므로 뺍니다.
    ══════════════════════════════════════════════════════════ */
+
+/**
+ * 자퇴 학생 (2026.12.13 사용자 결정) — `내신성적` 칸 어디든 「자퇴」 글자가 있으면.
+ *   명단(학생 목록 · 개별 상담)에는 남기고 이름 옆에 「자퇴」 표시 ·
+ *   학년 석차 · 평균 석차 · 오른/내린 학생 · 학생 추적 관찰의 석차 **분모에서 뺍니다** (그 학생 칸은 `-`) · 등급 상승 목표 안 냄.
+ *   통합 성적 관리 학년 분석(①~⑨) · 시트 등급 · 서버 9등급은 그대로입니다 (본 시험 점수는 그대로 들어감).
+ */
+function isDropRow(row) {
+    return !!row && (row.g || []).some(v => String(v == null ? '' : v).indexOf('자퇴') >= 0);
+}
+function isDropped(c, n) {
+    const rows = (ALL && ALL.students) || [];
+    return isDropRow(rows.find(r => Number(r.c) === Number(c) && Number(r.n) === Number(n)));
+}
+const DROP_TAG = '<span class="drop-tag ml-1 align-middle text-[10px] font-bold px-1.5 py-px rounded bg-slate-200 text-slate-700 border border-slate-300">자퇴</span>';
 
 /** 숫자로 읽습니다. 빈 칸·'-' 는 '값 없음'(null). */
 function mvNum(v) {
@@ -1832,6 +1847,7 @@ function mvExamSlots() {
  * 시험 점수가 있는 과목만 · 전입생이 이전 학교에서 받아 온 성적은 뺍니다.
  */
 function mvExamScores(row, sl) {
+    if (isDropRow(row)) return {};                                // 자퇴 학생은 석차에서 뺍니다 (2026.12.13)
     const SUBJ = (ALL && ALL.subjects) ? ALL.subjects : [];
     const INFO = (ALL && ALL.subjectInfo) || null;
     const g = row.g || [], d = row.d || [];
@@ -1953,6 +1969,7 @@ const MV_MOCK_SUBS = ['국어', '수학', '영어', '통합사회', '통합과�
 
 /** 모의 : 그 학생이 한 회차에서 본 과목 { 과목번호: [원점수, 등급] } — 국·수·영·사·과만 */
 function mvMockScores(row, key) {
+    if (isDropRow(row)) return {};                                // 자퇴 학생은 오른·내린 학생에서 뺍니다 (2026.12.13)
     const SUBS = (ALL && ALL.mockSubjects) || [];
     const M = (row.m && row.m[key]) || [], out = {};
     SUBS.forEach((sub, ui) => {
@@ -3598,7 +3615,8 @@ function showStudent(s) {
 
     document.getElementById('c-info-class-num').textContent =
         classLabel(selectedStudent.classNum || currentClass) + ' ' + selectedStudent.number + '번';
-    document.getElementById('c-info-name').textContent = selectedStudent.name;
+    document.getElementById('c-info-name').innerHTML = escapeHtml(selectedStudent.name) +
+        (isDropped(selectedStudent.classNum, selectedStudent.number) ? DROP_TAG : '');
 
     const dr = draftGet();                   // 저장 안 하고 남겨 둔 글 (있으면 그것이 먼저)
     document.getElementById('input-target-uni').value   = dr.tu !== undefined ? dr.tu : (selectedStudent.targetUni || '').trim();
@@ -3740,11 +3758,11 @@ function semRanks(c, n) {
     };
     const me = rows.filter(r => Number(r.c) === Number(c) && Number(r.n) === Number(n))[0];
     const out = {};
-    if (!me) return out;
+    if (!me || isDropRow(me)) return out;                         // 자퇴 학생은 석차에서 뺍니다 (2026.12.13)
     [1, 2, 'all'].forEach(key => {
         const mine = val(me, key);
         if (mine === null) return;
-        const vs = rows.map(r => val(r, key)).filter(v => v !== null);
+        const vs = rows.filter(r => !isDropRow(r)).map(r => val(r, key)).filter(v => v !== null);
         out[key] = { rank: 1 + vs.filter(v => v < mine - 1e-9).length, total: vs.length };
     });
     return out;
@@ -3785,17 +3803,23 @@ function renderSchoolGrades(grades, summary) {
                              bg-amber-100 text-amber-800 border border-amber-200">이전 학교</span>`
             : '';
 
+        // 시트 수식이 빈 점수를 0점으로 읽어 만든 값은 「-」 (2026.12.13 사용자 결정 「시험 점수 없는 칸은 -」)
+        //   1차·2차등급 : 그 시험 점수가 없는데 등급이 적혀 있으면 (자퇴 · 결시 학생의 수행만 적힌 칸)
+        //   환산총점·최종등급·성취도 : 환산총점이 숫자가 아니면 (#VALUE! 등). 학기 중 수식 값은 그대로 (2026.09.30 결정)
+        const fake1 = mvNum(g.exam1) === null && cell(g.grade1) !== '';
+        const fake2 = mvNum(g.exam2) === null && cell(g.grade2) !== '';
+        const badT  = !g.prevSchool && cell(g.totalScore) !== '' && mvNum(g.totalScore) === null;
         tr.innerHTML = `
             <td class="subj-cell p-1 font-semibold border-r border-slate-200${hasData ? '' : ' text-slate-400'}">${g.subject}${prevTag}</td>
             <td class="p-1 border-r border-slate-200">${cell(g.exam1)}</td>
-            <td class="p-1 border-r border-slate-200">${goalGradeCell(g, 1)}</td>
+            <td class="p-1 border-r border-slate-200">${fake1 ? '-' : goalGradeCell(g, 1)}</td>
             <td class="p-1 border-r border-slate-200">${cell(g.exam2)}</td>
-            <td class="p-1 border-r border-slate-200">${goalGradeCell(g, 2)}</td>
+            <td class="p-1 border-r border-slate-200">${fake2 ? '-' : goalGradeCell(g, 2)}</td>
             <td class="p-1 border-r border-slate-200">${cell(g.eval1)}</td>
             <td class="p-1 border-r border-slate-200">${cell(g.eval2)}</td>
-            <td class="p-1 border-r border-slate-200 font-bold text-emerald-700${hasData ? ' bg-emerald-50/50' : ''}">${cell(g.totalScore)}</td>
-            <td class="p-1 border-r border-slate-200${hasData ? ' bg-blue-50/50' : ''}">${gradePair(g.finalGrade, g.finalGrade9, true)}</td>
-            <td class="p-1 font-bold text-slate-700">${cell(g.finalAchievement)}</td>
+            <td class="p-1 border-r border-slate-200 font-bold text-emerald-700${hasData ? ' bg-emerald-50/50' : ''}">${badT ? '-' : cell(g.totalScore)}</td>
+            <td class="p-1 border-r border-slate-200${hasData ? ' bg-blue-50/50' : ''}">${badT ? '-' : gradePair(g.finalGrade, g.finalGrade9, true)}</td>
+            <td class="p-1 font-bold text-slate-700">${badT ? '-' : cell(g.finalAchievement)}</td>
         `;
         tbody.appendChild(tr);
     });
@@ -3825,7 +3849,7 @@ function renderSchoolGrades(grades, summary) {
     const fx = v => has(v) ? Number(v).toFixed(2) : '';
 
     // 🎯 등급 상승 목표 — 평균 줄 맨 위 (2026.10.02 사용자 요청 : 「1학기 평균」 을 빼고 그 자리에)
-    const up = upliftParts(grades);
+    const up = (selectedStudent && isDropped(selectedStudent.classNum, selectedStudent.number)) ? null : upliftParts(grades);   // 자퇴 학생은 안 냄
     const upRow = !up ? '' : `
         <tr class="up-row border-t-2 border-slate-400">
             <td class="subj-cell p-1 font-bold border-r border-slate-300 bg-amber-50">🎯 등급 상승<br>목표</td>
@@ -5854,7 +5878,7 @@ function renderTrack(){
     '<th>합산 석차<br><span class="mut">'+(combo?esc(combo.labels.join(' + ')):'-')+'</span></th>'+
     '<th>입학 대비<br><span class="mut">합산 석차</span></th><th class="txt">상담 필요</th></tr></thead>';
   const body=list.map(r=>{const k=r.s.ban+'-'+r.s.num, open=trkOpen===k;
-    return '<tr class="trk-row'+(open?' on':'')+'" data-k="'+k+'"><td class="name">'+hak(r.s)+' '+esc(r.s.name)+'</td><td>'+r.s.ban+'반</td><td>'+trkCell(r.ent)+'</td>'+
+    return '<tr class="trk-row'+(open?' on':'')+'" data-k="'+k+'"><td class="name">'+hak(r.s)+' '+esc(r.s.name)+(isDropped(r.s.ban,r.s.num)?DROP_TAG:'')+'</td><td>'+r.s.ban+'반</td><td>'+trkCell(r.ent)+'</td>'+
       r.ex.map(trkCell).map(c=>'<td>'+c+'</td>').join('')+'<td>'+trkCell(r.cmb)+'</td><td>'+trkDelta(r.dEnt,r.dRank)+'</td><td class="txt">'+(r.tags.length?r.tags.map(trkTagHtml).join(' '):'<span class="mut">-</span>')+'</td></tr>'+
       (open?'<tr class="trk-det"><td colspan="'+(cols+1)+'">'+trkDetailHtml(r,slots,combo)+'</td></tr>':'');}).join('');
   box.innerHTML='<div class="panel glass">'+
