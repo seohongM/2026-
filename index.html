@@ -4559,14 +4559,20 @@ function setNaesinDef(d){
     NAESIN_DEFAULT_BASES.forEach(bs=>{list.push({name:bs+'1',base:bs,sem:1});list.push({name:bs+'2',base:bs,sem:2});});
   }
   NAESIN_DEF=list;
-  NAESIN_BY_SEM={1:[],2:[]};
+  NAESIN_BY_SEM={1:[],2:[],Y:[]};
   list.forEach(x=>{
     if(!NAESIN_BY_SEM[x.sem])NAESIN_BY_SEM[x.sem]=[];
     if(NAESIN_BY_SEM[x.sem].indexOf(x.base)<0)NAESIN_BY_SEM[x.sem].push(x.base);
   });
+  // 학년(Y) — 학년 성적 분석 리포트의 [학년] 단추 (2026.12.14 사용자 요청) : 두 학기 과목을 학기 차례로 모두 (1학기 6 + 2학기 7)
+  //   이름은 학기를 붙인 표시 이름 (공통국어1 · 공통국어2 · 정보) — s.naesin.Y[이름] 은 그 학기 과목과 같은 개체
+  [1,2].forEach(k=>list.forEach(x=>{if(x.sem===k){const n=x.label||x.name;if(NAESIN_BY_SEM.Y.indexOf(n)<0)NAESIN_BY_SEM.Y.push(n);}}));
 }
 setNaesinDef(null);   // 데이터가 오기 전에도 화면이 깨지지 않도록 기본값으로 시작
 const SEMESTERS=[{key:1,label:'1학기',sfx:'1'},{key:2,label:'2학기',sfx:'2'}];
+// 학년 성적 분석 리포트의 [학년] 단추 (2026.12.14) — 1·2학기 학기말 13과목. 데이터 열람의 'year' 와는 따로입니다.
+const SEM_YEAR={key:'Y',label:'학년'};
+function semLabelOf(k){return k==='Y'?SEM_YEAR.label:((SEMESTERS.find(x=>x.key===k)||{}).label||'');}
 // 내신 1과목 블록 = 11열 (2025.xx 시트 개편: 1·2차 등급/성취도 분리)
 const NAESIN_FIELDS=['1차시험','1차등급','2차시험','2차등급','1차수행','2차수행','환산총점','최종등급','1차성취도','2차성취도','최종성취도'];
 const NAESIN_GRADE_FIELDS=['1차등급','2차등급','최종등급'];
@@ -4639,7 +4645,7 @@ function hak(s){return '1'+String(s.ban).padStart(2,'0')+String(s.num).padStart(
    counsel[semKey?] : 상담 시트는 12과목(=학기×과목)이라 동일하게 학기로 분배
    mock[monthKey][subject] = {raw,std,pct,grade} */
 function blankStudent(ban,num,name){
-  const s={ban:+ban,num:+num,name:(name||'').trim(),naesin:{1:{},2:{}},counsel:{1:{},2:{}},mock:{}};
+  const s={ban:+ban,num:+num,name:(name||'').trim(),naesin:{1:{},2:{},Y:{}},counsel:{1:{},2:{}},mock:{}};
   MOCK_MONTHS.forEach(mm=>s.mock[mm.key]={});
   return s;
 }
@@ -4682,6 +4688,7 @@ function fillFromServer(d){
       o._g9={'1차':numOrNull(d9[si*D9STEP]),'2차':numOrNull(d9[si*D9STEP+1]),'최종':numOrNull(d9[si*D9STEP+2])};
       ['1차','2차','최종'].forEach(k=>{if(!(o._g9[k]>0))o._g9[k]=null;});
       s.naesin[def.sem][def.base]=o;
+      s.naesin.Y[def.label||def.name]=o;     // 학년(Y) 리포트용 — 같은 개체
 
       const cb=si*COUNSEL_FIELDS.length;
       s.counsel[def.sem][def.base]={
@@ -4960,14 +4967,18 @@ function renderGradeNaesin(){
   const arr=allStudents();const bans=[...new Set(arr.map(s=>s.ban))].sort((a,b)=>a-b);
 
   // 학기 선택 + 차수 선택 세그먼트
+  // [학년] = 1·2학기 학기말 13과목 (2026.12.14 사용자 요청 「1학기와 2학기 모든 시험의 합산」 → 「두 학기 학기말」 · 「①~⑨ 전부 학년으로」)
+  //   학년에서는 차수 단추를 숨기고 늘 학기말(GX='최종'). 고른 차수(gradeNaesinExam)는 그대로 남아 1·2학기로 돌아가면 다시 씀.
+  const YR=gradeNaesinSem==='Y', GX=YR?'최종':gradeNaesinExam;
   let semSeg='<div class="controls glass" style="justify-content:center;gap:10px;flex-wrap:wrap;">'+
-    '<span class="seg" id="gNaesinSemSeg">'+SEMESTERS.map(sem=>'<button data-s="'+sem.key+'"'+(gradeNaesinSem===sem.key?' class="on"':'')+'>'+sem.label+(naesinSemHasAny(sem.key)?'':' (대기)')+'</button>').join('')+'</span>'+
-    '<span class="seg" id="gNaesinExamSeg">'+[['1차','1차 시험'],['2차','2차 시험'],['최종','학기말 최종']].map(([k,lab])=>'<button data-x="'+k+'"'+(gradeNaesinExam===k?' class="on"':'')+'>'+lab+(naesinExamHasAny(gradeNaesinSem,k)?'':' (대기)')+'</button>').join('')+'</span>'+
+    '<span class="seg" id="gNaesinSemSeg">'+SEMESTERS.concat([SEM_YEAR]).map(sem=>'<button data-s="'+sem.key+'"'+(gradeNaesinSem===sem.key?' class="on"':'')+'>'+sem.label+((sem.key==='Y'?naesinFinalHasAny('Y'):naesinSemHasAny(sem.key))?'':' (대기)')+'</button>').join('')+'</span>'+
+    (YR?'<span class="mut" style="align-self:center;font-size:13px;">1·2학기 <b>학기말</b>(1·2차 시험 + 1·2차 수행) 과목 전부</span>':
+    '<span class="seg" id="gNaesinExamSeg">'+[['1차','1차 시험'],['2차','2차 시험'],['최종','학기말 최종']].map(([k,lab])=>'<button data-x="'+k+'"'+(gradeNaesinExam===k?' class="on"':'')+'>'+lab+(naesinExamHasAny(gradeNaesinSem,k)?'':' (대기)')+'</button>').join('')+'</span>')+
     '</div>';
 
-  if(!naesinExamHasAny(gradeNaesinSem,gradeNaesinExam)){
-    const exLab={'1차':'1차 시험','2차':'2차 시험','최종':'학기말'}[gradeNaesinExam];
-    document.getElementById('gradeReport').innerHTML=semSeg+'<div class="panel glass"><div class="notice"><b>'+SEMESTERS.find(x=>x.key===gradeNaesinSem).label+' '+exLab+' 내신 데이터가 아직 입력되지 않았습니다.</b><br>구글 시트에 점수가 입력되면 자동으로 분석이 표시됩니다.</div></div>';
+  if(!naesinExamHasAny(gradeNaesinSem,GX)){
+    const exLab={'1차':'1차 시험','2차':'2차 시험','최종':'학기말'}[GX];
+    document.getElementById('gradeReport').innerHTML=semSeg+'<div class="panel glass"><div class="notice"><b>'+semLabelOf(gradeNaesinSem)+' '+exLab+' 내신 데이터가 아직 입력되지 않았습니다.</b><br>구글 시트에 점수가 입력되면 자동으로 분석이 표시됩니다.</div></div>';
     bindGradeNaesinSeg();icons();return;
   }
 
@@ -4979,10 +4990,10 @@ function renderGradeNaesin(){
     '1차':{sf:'1차시험',gf:'1차등급',af:'1차성취도',lab:'1차 시험',unit:'점수',max:'(0~100)'},
     '2차':{sf:'2차시험',gf:'2차등급',af:'2차성취도',lab:'2차 시험',unit:'점수',max:'(0~100)'},
     '최종':{sf:'환산총점',gf:'최종등급',af:'최종성취도',lab:'학기말',unit:'환산총점',max:'(0~100)'}
-  }[gradeNaesinExam];
+  }[GX];
   const SF=EX.sf, GF=EX.gf, AF=EX.af;
   // 포함 조건: 1·2차 뷰는 해당 시험점수 존재, 학기말 뷰는 1·2차 중 하나라도 존재
-  const inc=o=>o&&(gradeNaesinExam==='최종'?subjFinalComplete(o):o[SF]!=null);
+  const inc=o=>o&&(GX==='최종'?subjFinalComplete(o):o[SF]!=null);
   // 과목 색 (과목이 늘어나도 색이 없어지지 않게 넉넉히 둡니다)
   const SC=['#2563eb','#dc2626','#16a34a','#ea580c','#7c3aed','#64748b',
             '#0891b2','#be185d','#4d7c0f','#b45309','#4338ca','#0f766e','#9333ea'];
@@ -4996,10 +5007,10 @@ function renderGradeNaesin(){
   let allG=[];arr.forEach(s=>NS(sem).forEach(subj=>{const o=s.naesin[sem][subj];if(inc(o)&&o[GF]!=null)allG.push(o[GF]);}));
   const gradeMean=allG.length?allG.reduce((a,b)=>a+b,0)/allG.length:null;
   let iStudents=arr.filter(s=>NS(sem).some(subj=>{const o=s.naesin[sem][subj];return inc(o)&&o[AF]==='I';}));
-  const nStu=arr.filter(s=>naesinExamHas(s,sem,gradeNaesinExam)).length;
+  const nStu=arr.filter(s=>naesinExamHas(s,sem,GX)).length;
 
   // g9 = 같은 과목의 9등급 환산 (서버 계산값) — 5등급과 과목 수가 같을 때만 avg9 를 냅니다
-  const stuGradeAvg=s=>{let g=[],g9=[];NS(sem).forEach(subj=>{const o=s.naesin[sem][subj];if(inc(o)&&o[GF]!=null){g.push(o[GF]);if(o._g9&&o._g9[gradeNaesinExam]!=null)g9.push(o._g9[gradeNaesinExam]);}});return g.length?{avg:g.reduce((a,b)=>a+b,0)/g.length,avg9:g9.length===g.length?g9.reduce((a,b)=>a+b,0)/g9.length:null,ones:g.filter(x=>x===1).length,low:g.filter(x=>x>=4).length,cnt:g.length}:null;};
+  const stuGradeAvg=s=>{let g=[],g9=[];NS(sem).forEach(subj=>{const o=s.naesin[sem][subj];if(inc(o)&&o[GF]!=null){g.push(o[GF]);if(o._g9&&o._g9[GX]!=null)g9.push(o._g9[GX]);}});return g.length?{avg:g.reduce((a,b)=>a+b,0)/g.length,avg9:g9.length===g.length?g9.reduce((a,b)=>a+b,0)/g9.length:null,ones:g.filter(x=>x===1).length,low:g.filter(x=>x>=4).length,cnt:g.length}:null;};
 
   // ① 통계 요약
   let statRows=NS(sem).map((subj,i)=>{
@@ -5027,7 +5038,7 @@ function renderGradeNaesin(){
   let csTotal='<tr style="border-top:2px solid var(--border);font-weight:700;"><td class="name">전체</td>'+NS(sem).map(subj=>'<td class="raw">'+fmt(subjAvg(subj),1)+'</td>').join('')+'<td class="raw">'+fmt((()=>{let v=[];NS(sem).forEach(subj=>v.push(...subjScores(subj)));return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;})(),1)+'</td></tr>';
 
   // ⑦⑧ 학생 그룹
-  const withAvg=arr.filter(s=>naesinExamHas(s,sem,gradeNaesinExam)).map(s=>({s,...stuGradeAvg(s)})).filter(x=>x.avg!=null);
+  const withAvg=arr.filter(s=>naesinExamHas(s,sem,GX)).map(s=>({s,...stuGradeAvg(s)})).filter(x=>x.avg!=null);
   // ⑦ 최우수 그룹 — 50명 (2026.10.02 사용자 요청 · 위 학기·차수 버튼 기준)
   //    차례 = **5등급 평균이 좋은 순**, 5등급 평균이 같을 때만 **9등급 평균** 순 → 그다음 1등급 수
   //    (2026.10.02 사용자 정정 — 처음엔 9등급 순으로 했다가 「5등급 우선, 같을 때만 9등급」 으로 바뀜)
@@ -5046,31 +5057,33 @@ function renderGradeNaesin(){
   const yrCell=st=>{const r=yrCombo&&yrCombo.by[yrIdx[st.ban+'-'+st.num]];
     return r?'<td style="font-weight:700">'+r.rank+'<span class="mut">/'+yrCombo.total+'</span></td>':'<td class="mut">-</td>';};
   const yrHead='<th>학년 합산 석차<br><span class="mut">'+(yrCombo?yrCombo.labels.map(t=>t.replace('학기 학기말','학기')).join('·')+' 학기말 '+yrCombo.n+'과목':'학기말 대기')+'</span></th>';
-  const topStu=withAvg.slice().sort((a,b)=>(r2(a.avg)-r2(b.avg))||
+  const yrRankOf=st=>{const r=yrCombo&&yrCombo.by[yrIdx[st.ban+'-'+st.num]];return r?r.rank:null;};
+  //   [학년] 에서는 **학년 합산 석차 순** (사용자 결정) — 석차가 없는 학생(학기말을 다 못 낸 과목이 있음)은 뒤에서 5등급 평균 순
+  const topStu=withAvg.slice().sort((a,b)=>(YR?((yrRankOf(a.s)==null)-(yrRankOf(b.s)==null))||((yrRankOf(a.s)||0)-(yrRankOf(b.s)||0)):0)||(r2(a.avg)-r2(b.avg))||
       ((a.avg9==null)-(b.avg9==null))||(a.avg9!=null&&b.avg9!=null?r2(a.avg9)-r2(b.avg9):0)||b.ones-a.ones).slice(0,TOP_N);
   // 과목마다 몇 등급인지 「5등급(9등급)」 으로 (2026.10.02 사용자 요청 — 그 학기 과목 전부, 2학기는 정보까지 7과목)
   //    점수가 없는 과목(결시·미응시)은 「-」. 1등급은 굵게.
   const subjCell=(s,subj)=>{const o=s.naesin[sem][subj];
     if(!(inc(o)&&o[GF]!=null))return '<td class="mut">-</td>';
-    const g9=o._g9&&o._g9[gradeNaesinExam]!=null?o._g9[gradeNaesinExam]:null;
+    const g9=o._g9&&o._g9[GX]!=null?o._g9[GX]:null;
     return '<td'+(o[GF]===1?' style="font-weight:800;color:#1d4ed8"':'')+'>'+o[GF]+(g9!=null?'<span class="mut">('+g9+')</span>':'')+'</td>';};
   // 이름 옆에 5등급 · 9등급 평균 둘 다 (2026.10.02 사용자 요청)
   let topRows=topStu.map((x,idx)=>'<tr><td>'+(idx+1)+'</td><td class="name">'+hak(x.s)+' '+esc(x.s.name)+
     ' <span style="font-weight:700">(<span style="color:#0f172a">5등급 '+x.avg.toFixed(2)+'</span>'+
-    (x.avg9!=null?' · <span style="color:#7c3aed">9등급 '+x.avg9.toFixed(2)+'</span>':'')+')</span></td><td>'+x.s.ban+'반</td>'+
+    (x.avg9!=null?' · <span style="color:#7c3aed">9등급 '+x.avg9.toFixed(2)+'</span>':'')+')</span></td><td>'+x.s.ban+'반</td>'+(YR?yrCell(x.s):'')+
     NS(sem).map(subj=>subjCell(x.s,subj)).join('')+
-    '<td class="raw">'+x.avg.toFixed(2)+'</td><td>'+x.ones+'개</td>'+yrCell(x.s)+'</tr>').join('');
+    '<td class="raw">'+x.avg.toFixed(2)+'</td><td>'+x.ones+'개</td>'+(YR?'':yrCell(x.s))+'</tr>').join('');
 
-  const iLabel=gradeNaesinExam==='최종'?'미이수(I)':EX.lab+' I(40점 미만)';
+  const iLabel=GX==='최종'?'미이수(I)':EX.lab+' I(40점 미만)';
 
   document.getElementById('gradeReport').innerHTML=semSeg+'<div class="panel glass">'+
-    '<div class="rhead grade-head"><div class="who" style="font-size:23px;">내신 성적 분석 <small>'+SEMESTERS.find(x=>x.key===sem).label+' · '+EX.lab+' '+EX.unit+' 기준</small></div><div class="mut" style="align-self:flex-end;">응시 '+nStu+'명 · '+bans.length+'개 반 · 교과협의회 논의용</div></div>'+
+    '<div class="rhead grade-head"><div class="who" style="font-size:23px;">내신 성적 분석 <small>'+(YR?'학년 · 1·2학기 학기말 '+EX.unit:semLabelOf(sem)+' · '+EX.lab+' '+EX.unit)+' 기준</small></div><div class="mut" style="align-self:flex-end;">응시 '+nStu+'명 · '+bans.length+'개 반 · 교과협의회 논의용</div></div>'+
 
     '<div class="stat4" style="margin-top:16px;">'+
       statHTML('전체 평균등급',fmt(gradeMean,2),'5등급 상대평가','','#2563eb')+
       statHTML(iLabel+' 학생',(iStudents.length)+'명','40점 미만 대상','','#ef4444')+
       statHTML('분석 차수',EX.lab,'1·2차/학기말','','#4f46e5')+
-      statHTML('분석 학기',SEMESTERS.find(x=>x.key===sem).label,'','','#16a34a')+
+      statHTML('분석 학기',YR?'학년 (1·2학기)':semLabelOf(sem),'','','#16a34a')+
     '</div>'+
 
     secHTML('① 과목별 전체 통계 요약','bar-chart-2')+'<div class="sub" style="margin-left:0;">'+EX.lab+' '+EX.unit+EX.max+' 기준. 표준편차가 클수록 점수 분산이 큰(변별력 있는) 과목입니다. <b>Q1</b>=하위 25% 지점(이 점수 이하가 1/4), <b>Q3</b>=상위 25% 지점(이 점수 이상이 1/4). 가운데 절반(50%)의 학생이 Q1~Q3 사이에 분포합니다.</div>'+
@@ -5078,7 +5091,7 @@ function renderGradeNaesin(){
 
     secHTML('② 과목별 · 반별 등급 인원','grid-3x3')+'<div class="sub" style="margin-left:0;">'+EX.lab+' 등급 기준. 과목을 선택하면 반별로 1~5등급 인원 분포를 볼 수 있습니다. <b>색은 그 등급 비율(반 인원 대비)을 학년 비율과 견준 것입니다 — 학년보다 많으면 파랑 · 적으면 빨강, 차이가 클수록 진합니다</b> (학년과 같으면 흰색).</div>'+
     '<div style="margin:2px 0 12px;"><span class="seg sm" id="gNaesinDistSubjTab">'+NS(sem).map((subj)=>'<button data-subj="'+subj+'"'+(gNaesinDistSubj===subj?' class="on"':'')+'>'+subj+'</button>').join('')+'</span></div>'+
-    '<div id="gNaesinDistBlock">'+buildNaesinDistBySubj(arr,sem,bans,gNaesinDistSubj,GF,gradeNaesinExam)+'</div>'+
+    '<div id="gNaesinDistBlock">'+buildNaesinDistBySubj(arr,sem,bans,gNaesinDistSubj,GF,GX)+'</div>'+
 
     secHTML('③ 반별 평균등급','users')+'<div class="hint">'+EX.lab+' 등급 기준. 학년 평균과 견준 차이입니다 — <b style="color:#2563eb">위(파랑) = 평균보다 좋음</b> · <b style="color:#dc2626">아래(빨강) = 평균보다 낮음</b>. 막대 끝 숫자 = 반 평균 (차이).</div>'+
     '<div class="chartbox"><canvas id="gNaesinClass"></canvas></div>'+
@@ -5093,23 +5106,23 @@ function renderGradeNaesin(){
     '<div class="tscroll"><table><thead><tr><th class="name">학급</th>'+NS(sem).map(subj=>'<th>'+subj+'</th>').join('')+'<th>전체</th></tr></thead><tbody>'+csRows+csTotal+'</tbody></table></div>'+
 
     // ⑦ 은 그대로 · ⑧ 은 「상위권 1등급 추이」 로 바꿈 (2026.10.01) — 칸이 많아 둘 다 한 줄을 다 씁니다
-    secHTML('⑦ 최우수 그룹 (5등급 평균 순 · 상위 '+TOP_N+')','star')+'<div class="sub" style="margin-left:0;">위에서 고른 학기·차수 기준. <b>「등급평균」(5등급) 이 좋은 순서</b>로 줄 세우고, 5등급 평균이 같으면 <b>9등급 평균</b>이 좋은 학생이 앞입니다. 이름 옆 = <b>(5등급 평균 · 9등급 평균)</b>. 과목 칸 = <b>5등급(9등급)</b>. 「등급평균」 은 지금 5등급제 평균입니다. <b>학년 합산 석차</b> = 1·2학기 <b>학기말</b>(1·2차 시험 + 1·2차 수행)의 과목마다 석차백분율을 낸 뒤 평균한 학년 석차 · 위 버튼과 상관없이 같음 · 학기말이 다 나온 과목만 (수행이 덜 들어온 과목은 들어오면 저절로 더해짐).</div><div class="tscroll tall"><table><thead><tr><th>순위</th><th class="name">학번 (이름)</th><th>반</th>'+NS(sem).map(subj=>'<th>'+top1Short(subj)+'<br><span class="mut">5(9)</span></th>').join('')+'<th>등급평균 (5등급)</th><th>1등급</th>'+yrHead+'</tr></thead><tbody>'+topRows+'</tbody></table></div>'+
+    secHTML('⑦ 최우수 그룹 ('+(YR?'학년 합산 석차':'5등급 평균')+' 순 · 상위 '+TOP_N+')','star')+'<div class="sub" style="margin-left:0;">'+(YR?'<b>학년</b>(1·2학기 학기말 과목 전부) 기준. <b>학년 합산 석차</b>(「반」 다음 칸) 순서로 줄 세웁니다 — 합산 석차가 없는 학생(학기말이 덜 나온 과목이 있음)은 뒤에서 5등급 평균 순.':'위에서 고른 학기·차수 기준. <b>「등급평균」(5등급) 이 좋은 순서</b>로 줄 세우고, 5등급 평균이 같으면 <b>9등급 평균</b>이 좋은 학생이 앞입니다.')+' 이름 옆 = <b>(5등급 평균 · 9등급 평균)</b>. 과목 칸 = <b>5등급(9등급)</b>. 「등급평균」 은 지금 5등급제 평균입니다. <b>학년 합산 석차</b> = 1·2학기 <b>학기말</b>(1·2차 시험 + 1·2차 수행)의 과목마다 석차백분율을 낸 뒤 평균한 학년 석차 · 위 버튼과 상관없이 같음 · 학기말이 다 나온 과목만 (수행이 덜 들어온 과목은 들어오면 저절로 더해짐).</div><div class="tscroll tall"><table><thead><tr><th>순위</th><th class="name">학번 (이름)</th><th>반</th>'+(YR?yrHead:'')+NS(sem).map(subj=>'<th>'+top1Short(subj)+'<br><span class="mut">5(9)</span></th>').join('')+'<th>등급평균 (5등급)</th><th>1등급</th>'+(YR?'':yrHead)+'</tr></thead><tbody>'+topRows+'</tbody></table></div>'+
     secHTML('⑧ 상위권 1등급 추이 (9등급 평균 순 · 상위 '+TOP1_N+')','trending-up')+top1Html()+
 
     secHTML('⑨ '+iLabel+' 학생 명단','alert-triangle')+'<div class="sub" style="margin-left:0;">'+EX.lab+' 40점 미만(I) — 최우선 지도 대상</div>'+
     '<div class="tscroll tall"><table><thead><tr><th class="name">학번 (이름)</th><th>반</th><th>I 과목</th></tr></thead><tbody>'+
     (iStudents.length?iStudents.map(s=>{const isub=NS(sem).filter(subj=>{const o=s.naesin[sem][subj];return inc(o)&&o[AF]==='I';});/* ⚠️ inc(o) 필수 — 점수가 빈 과목도 시트 성취도 수식은 0점으로 읽어 「I」 를 냅니다 (2026.10.01 사용자 신고) */return '<tr><td class="name">'+hak(s)+' '+esc(s.name)+'</td><td>'+s.ban+'반</td><td>'+isub.join(', ')+'</td></tr>';}).join(''):'<tr><td colspan="3" class="mut">해당 학생 없음</td></tr>')+
     '</tbody></table></div>'+
-    '<div class="disc">※ '+SEMESTERS.find(x=>x.key===sem).label+' '+EX.lab+' 기준 분석입니다. 등급·성취도는 구글 시트 수식으로 산출되며, 통계·등급컷은 '+EX.unit+'을 기준으로 실시간 계산됩니다. 학기·차수 버튼으로 1학기·2학기 각각의 1차/2차/학기말(총 6개)을 볼 수 있습니다.</div></div>';
+    '<div class="disc">※ '+(YR?'학년(1·2학기 학기말 과목 전부)':semLabelOf(sem)+' '+EX.lab)+' 기준 분석입니다. 등급·성취도는 구글 시트 수식으로 산출되며, 통계·등급컷은 '+EX.unit+'을 기준으로 실시간 계산됩니다. 학기·차수 버튼으로 1학기·2학기 각각의 1차/2차/학기말(총 6개)을 볼 수 있습니다.</div></div>';
 
   bindGradeNaesinSeg();
   const dst=document.getElementById('gNaesinDistSubjTab');
-  if(dst)dst.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;gNaesinDistSubj=b.getAttribute('data-subj');document.getElementById('gNaesinDistBlock').innerHTML=buildNaesinDistBySubj(arr,sem,bans,gNaesinDistSubj,GF,gradeNaesinExam);[...e.currentTarget.children].forEach(x=>x.classList.toggle('on',x.getAttribute('data-subj')===gNaesinDistSubj));});
+  if(dst)dst.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;gNaesinDistSubj=b.getAttribute('data-subj');document.getElementById('gNaesinDistBlock').innerHTML=buildNaesinDistBySubj(arr,sem,bans,gNaesinDistSubj,GF,GX);[...e.currentTarget.children].forEach(x=>x.classList.toggle('on',x.getAttribute('data-subj')===gNaesinDistSubj));});
   drawGradeNaesinCharts(arr,sem,bans,classGradeAvg,allG.length?allG.reduce((a,b)=>a+b,0)/allG.length:null);
   icons();
 }
 function bindGradeNaesinSeg(){
-  const el=document.getElementById('gNaesinSemSeg');if(el)el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;gradeNaesinSem=+b.getAttribute('data-s');renderGrade();});
+  const el=document.getElementById('gNaesinSemSeg');if(el)el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.getAttribute('data-s');gradeNaesinSem=k==='Y'?'Y':+k;renderGrade();});
   const ex=document.getElementById('gNaesinExamSeg');if(ex)ex.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;gradeNaesinExam=b.getAttribute('data-x');renderGrade();});
 }
 
