@@ -5065,9 +5065,8 @@ function renderGradeNaesin(){
   const yrCell=st=>{const r=yrCombo&&yrCombo.by[yrIdx[st.ban+'-'+st.num]];
     return r?'<td style="font-weight:700">'+r.rank+'<span class="mut">/'+yrCombo.total+'</span></td>':'<td class="mut">-</td>';};
   const yrHead='<th>학년 합산 석차<br><span class="mut">'+(yrCombo?yrCombo.labels.map(t=>t.replace('학기 학기말','학기')).join('·')+' 학기말 '+yrCombo.n+'과목':'학기말 대기')+'</span></th>';
-  const yrRankOf=st=>{const r=yrCombo&&yrCombo.by[yrIdx[st.ban+'-'+st.num]];return r?r.rank:null;};
-  //   [학년] 에서는 **학년 합산 석차 순** (사용자 결정) — 석차가 없는 학생(학기말을 다 못 낸 과목이 있음)은 뒤에서 5등급 평균 순
-  const topStu=withAvg.slice().sort((a,b)=>(YR?((yrRankOf(a.s)==null)-(yrRankOf(b.s)==null))||((yrRankOf(a.s)||0)-(yrRankOf(b.s)||0)):0)||(r2(a.avg)-r2(b.avg))||
+  //   [학년] 에서도 **5등급 평균 순** (2026.12.14 사용자 지시 「⑦ 은 5등급제로 순서 · ⑧ 은 9등급제로 순서」 — 처음엔 학년 합산 석차 순이었음)
+  const topStu=withAvg.slice().sort((a,b)=>(r2(a.avg)-r2(b.avg))||
       ((a.avg9==null)-(b.avg9==null))||(a.avg9!=null&&b.avg9!=null?r2(a.avg9)-r2(b.avg9):0)||b.ones-a.ones).slice(0,TOP_N);
   // 과목마다 몇 등급인지 「5등급(9등급)」 으로 (2026.10.02 사용자 요청 — 그 학기 과목 전부, 2학기는 정보까지 7과목)
   //    점수가 없는 과목(결시·미응시)은 「-」. 1등급은 굵게.
@@ -5114,7 +5113,7 @@ function renderGradeNaesin(){
     '<div class="tscroll"><table><thead><tr><th class="name">학급</th>'+NS(sem).map(subj=>'<th>'+subj+'</th>').join('')+'<th>전체</th></tr></thead><tbody>'+csRows+csTotal+'</tbody></table></div>'+
 
     // ⑦ 은 그대로 · ⑧ 은 「상위권 1등급 추이」 로 바꿈 (2026.10.01) — 칸이 많아 둘 다 한 줄을 다 씁니다
-    secHTML('⑦ 최우수 그룹 ('+(YR?'학년 합산 석차':'5등급 평균')+' 순 · 상위 '+TOP_N+')','star')+'<div class="sub" style="margin-left:0;">'+(YR?'<b>학년</b>(1·2학기 학기말 과목 전부) 기준. <b>학년 합산 석차</b>(「반」 다음 칸) 순서로 줄 세웁니다 — 합산 석차가 없는 학생(학기말이 덜 나온 과목이 있음)은 뒤에서 5등급 평균 순.':'위에서 고른 학기·차수 기준. <b>「등급평균」(5등급) 이 좋은 순서</b>로 줄 세우고, 5등급 평균이 같으면 <b>9등급 평균</b>이 좋은 학생이 앞입니다.')+' 이름 옆 = <b>(5등급 평균 · 9등급 평균)</b>. 과목 칸 = <b>5등급(9등급)</b>. 「등급평균」 은 지금 5등급제 평균입니다. <b>학년 합산 석차</b> = 1·2학기 <b>학기말</b>(1·2차 시험 + 1·2차 수행)의 과목마다 석차백분율을 낸 뒤 평균한 학년 석차 · 위 버튼과 상관없이 같음 · 학기말이 다 나온 과목만 (수행이 덜 들어온 과목은 들어오면 저절로 더해짐).</div><div class="tscroll tall"><table><thead><tr><th>순위</th><th class="name">학번 (이름)</th><th>반</th>'+(YR?yrHead:'')+NS(sem).map(subj=>'<th>'+top1Short(subj)+'<br><span class="mut">5(9)</span></th>').join('')+'<th>등급평균 (5등급)</th><th>1등급</th>'+(YR?'':yrHead)+'</tr></thead><tbody>'+topRows+'</tbody></table></div>'+
+    secHTML('⑦ 최우수 그룹 (5등급 평균 순 · 상위 '+TOP_N+')','star')+'<div class="sub" style="margin-left:0;">'+(YR?'<b>학년</b>(1·2학기 학기말 과목 전부) 기준. ':'위에서 고른 학기·차수 기준. ')+'<b>「등급평균」(5등급) 이 좋은 순서</b>로 줄 세우고, 5등급 평균이 같으면 <b>9등급 평균</b>이 좋은 학생이 앞입니다.'+' 이름 옆 = <b>(5등급 평균 · 9등급 평균)</b>. 과목 칸 = <b>5등급(9등급)</b>. 「등급평균」 은 지금 5등급제 평균입니다. <b>학년 합산 석차</b> = 1·2학기 <b>학기말</b>(1·2차 시험 + 1·2차 수행)의 과목마다 석차백분율을 낸 뒤 평균한 학년 석차 · 위 버튼과 상관없이 같음 · 학기말이 다 나온 과목만 (수행이 덜 들어온 과목은 들어오면 저절로 더해짐).</div><div class="tscroll tall"><table><thead><tr><th>순위</th><th class="name">학번 (이름)</th><th>반</th>'+(YR?yrHead:'')+NS(sem).map(subj=>'<th>'+top1Short(subj)+'<br><span class="mut">5(9)</span></th>').join('')+'<th>등급평균 (5등급)</th><th>1등급</th>'+(YR?'':yrHead)+'</tr></thead><tbody>'+topRows+'</tbody></table></div>'+
     secHTML('⑧ 상위권 1등급 추이 (9등급 평균 순 · 상위 '+TOP1_N+')','trending-up')+top1Html()+
 
     secHTML('⑨ '+iLabel+' 학생 명단','alert-triangle')+'<div class="sub" style="margin-left:0;">'+EX.lab+' 40점 미만(I) — 최우선 지도 대상</div>'+
