@@ -37,6 +37,8 @@ var SHEET_SUSI    = '수시_대학자료';              // 수시 지원 이력 
 
 var TARGET_KEYWORDS = ['학생', '목표'];          // '학생목표', '1학년 학생 목표' 등도 인식
 var TRANSFER_KEYWORDS = ['전입생'];
+var SHEET_ENTRANCE = '입학성적';                 // 입학 성적 (선생님이 만든 시트 · 2026.11.24) — 학번 | 반 | 번호 | 이름 | 백분위 점수 | 석차
+var ENTRANCE_KEYWORDS = ['입학'];
 var SHEET_RATIO = '내신_반영비율';                 // 1·2차 시험 변환점에 1차·2차 비율만 씁니다
 var RATIO_KEYWORDS = ['반영비율'];              // '전입생성적', '전입생 성적' 등도 인식
 var TGRADE_KEYWORDS = ['목표등급'];              // '목표등급표' 등도 인식 ('학생 목표'와 안 겹칩니다)
@@ -1042,6 +1044,8 @@ function ALL_SHEETS_() {
   var list = CARD_SHEETS_();
   list.push({ key: 'tgrade', name: SHEET_TGRADE, keywords: TGRADE_KEYWORDS });
   list.push({ key: 'tuniv',  name: SHEET_TUNIV,  keywords: TUNIV_KEYWORDS });
+  // 입학성적 — 통합 성적 관리 「학생 추적 관찰」 (2026.11.24). 묶음으로 읽어 왕복은 안 늡니다. 없으면 null.
+  list.push({ key: 'entrance', name: SHEET_ENTRANCE, keywords: ENTRANCE_KEYWORDS });
   MOCK_SHEETS.forEach(function (cfg) {
     list.push({ key: cfg.key, name: cfg.name, keywords: cfg.keywords });
   });
@@ -1403,9 +1407,13 @@ function subjectCalc_(gRow, si, ranks, cuts, tr) {
   //   2 = 1·2차 시험  : 시험 둘은 있고 수행이 덜 들어옴          → 위의 변환점
   //   1 = 1차 시험    : 1차시험만 있음                            → 1차시험·1차등급
   //   0 = 없음        : 시험 점수가 없음 (결시 · 수행만 먼저 적음) → 평균에 안 넣음
-  if (o.exam1 !== '' && o.exam2 !== '' && o.eval1 !== '' && o.eval2 !== '') o.stage = 3;
+  //   ⚠️ 「있다」 = **숫자가 적혀 있다** (2026.12.14 사용자 지시 「자퇴를 0점으로 읽으면 안 되고 석차에서 빼야」).
+  //      「자퇴」·「미인정결」 같은 글자나 #VALUE! 는 점수가 없는 것으로 봅니다 — 석차(buildGradeRanks_)와 같은 기준.
+  //      예전엔 칸이 비었는지만 봐서, 2차시험 칸에 「자퇴」 를 적으면 2학기 1차 성적까지 평균에서 빠졌습니다.
+  var e1n = toNum_(gRow[i + 4]), e2n = toNum_(gRow[i + 5]);
+  if (n1 !== null && n2 !== null && e1n !== null && e2n !== null) o.stage = 3;
   else if (o.mid !== null)                         o.stage = 2;
-  else if (o.exam1 !== '' && o.exam2 === '')       o.stage = 1;
+  else if (n1 !== null && n2 === null)             o.stage = 1;
   else                                             o.stage = 0;
 
   // ── 현재 등급에서 한 등급 올리는 데 필요한 점수 ──
@@ -1418,7 +1426,7 @@ function subjectCalc_(gRow, si, ranks, cuts, tr) {
   // 학기말 기준은 **2차시험 점수가 들어온 뒤에만** 씁니다 (2026.09.30 사용자 결정).
   // 1차시험만 본 학기(지금 2학기)는 시트의 환산총점·최종등급이 1차만 반영한 값이라
   // 1차 점수 · 1차등급 기준으로 냅니다. 1학기는 2차시험까지 있으므로 예전과 같습니다.
-  if (o.exam2 !== '' && o.hasAny && nt !== null && !isNaN(gfNum) && gfNum >= 1 && gfNum <= 5) {
+  if (n2 !== null && o.hasAny && nt !== null && !isNaN(gfNum) && gfNum >= 1 && gfNum <= 5) {
     nowGrade = gfNum; nowScore = nt; cutMap = ct.final; o.upBasis = '환산총점';
   } else if (o.exam1 !== '' && n1 !== null && !isNaN(g1Num) && g1Num >= 1 && g1Num <= 5) {
     nowGrade = g1Num; nowScore = n1; cutMap = ct.first; o.upBasis = '1차 점수';
@@ -1875,6 +1883,14 @@ function apiGetAll_(req, user) {
     }
   });
 
+  // 6. 입학성적 (2026.11.24) — 반·번호로 맞춰 st.en = [백분위 점수, 석차] (사용자 결정 「반·번호로」)
+  //    지금 명단에 없는 학생(전출 등)은 새로 만들지 않습니다. 석차 총원은 석차가 적힌 줄 수.
+  var ent = parseEntrance_(data.entrance);
+  ent.rows.forEach(function (e) {
+    var est = index[e.c + '-' + e.n];
+    if (est) est.en = [e.pct, e.rank];
+  });
+
   // 이름도 성적도 목표도 상담도 **하나도 없는 줄**은 빼냅니다 (명렬표를 넉넉히 만들어 남은 빈 줄).
   // 카드(buildClassCards_)와 같은 기준입니다. 이름이 다 적혀 있는 시트에서는 아무도 빠지지 않습니다.
   list = list.filter(function (st) { return !emptyStudent_(st); });
@@ -1888,9 +1904,66 @@ function apiGetAll_(req, user) {
     mockSubjects: MOCK_SUBJECTS,
     mockMonths:   MOCK_SHEETS.map(function (x) { return { key: x.key, label: x.label }; }),
     students:     list,
+    entrance:     ent.missing ? { missing: true } : { n: ent.total, rows: ent.rows.length },
     updated:      nowStr_()
   });
 }
+
+/**
+ * 입학성적 시트를 읽습니다 (2026.11.24 · 학생 추적 관찰).
+ *   1행 제목(「2026 1학년 입학 성적」) · 2행 머리글 「학번 | 반 | 번호 | 이름 | 백분위 점수 | 석차」 · 3행부터 학생.
+ *   머리글 줄은 「반」 칸과 「번호」 칸이 함께 있는 첫 줄로 찾고, 열은 머리글 이름으로 찾습니다
+ *   (못 찾으면 B 반 · C 번호 · D 이름 · E 백분위 · F 석차). 반·번호가 숫자가 아닌 줄은 건너뜁니다.
+ * 돌려주는 것 : { missing, rows:[{c,n,nm,pct,rank}], total(석차가 적힌 줄 수), head, cols }
+ */
+function parseEntrance_(v) {
+  var out = { missing: !v, rows: [], total: 0, head: -1, cols: null };
+  if (!v) return out;
+  var cols = { c: 1, n: 2, nm: 3, pct: 4, rank: 5 }, head = -1;
+  for (var r = 0; r < Math.min(v.length, 10) && head < 0; r++) {
+    var row = v[r] || [], cc = -1, nc = -1;
+    for (var j = 0; j < row.length; j++) {
+      var t = String(row[j] == null ? '' : row[j]).replace(/\s/g, '');
+      if (t === '반') cc = j;
+      else if (t.indexOf('번호') >= 0 && nc < 0) nc = j;
+    }
+    if (cc >= 0 && nc >= 0) {
+      head = r; cols.c = cc; cols.n = nc;
+      for (var k = 0; k < row.length; k++) {
+        var h = String(row[k] == null ? '' : row[k]).replace(/\s/g, '');
+        if (h === '이름' || h === '성명') cols.nm = k;
+        else if (h.indexOf('백분위') >= 0) cols.pct = k;
+        else if (h.indexOf('석차') >= 0) cols.rank = k;
+      }
+    }
+  }
+  out.head = head; out.cols = cols;
+  for (var i = (head >= 0 ? head + 1 : 0); i < v.length; i++) {
+    var e = v[i] || [];
+    var c = toInt_(e[cols.c]), n = toInt_(e[cols.n]);
+    if (isNaN(c) || isNaN(n) || !n) continue;
+    var pct = cellVal_(e[cols.pct]), rank = cellVal_(e[cols.rank]);
+    pct = (pct === '' || pct === null || isNaN(Number(pct))) ? '' : Number(pct);
+    rank = (rank === '' || rank === null || isNaN(Number(rank))) ? '' : Number(rank);
+    if (rank !== '') out.total++;
+    out.rows.push({ c: c, n: n, nm: String(e[cols.nm] || '').trim(), pct: pct, rank: rank });
+  }
+  return out;
+}
+
+/** 편집기에서 실행 — 입학성적 시트를 어떻게 읽었는지 로그로 봅니다 */
+function check입학성적() {
+  var ss = getSpreadsheet_();
+  if (!ss) { Logger.log('❌ 스프레드시트를 열 수 없습니다.'); return; }
+  var sh = findSheet_(ss, SHEET_ENTRANCE, ENTRANCE_KEYWORDS);
+  if (!sh) { Logger.log("❌ '" + SHEET_ENTRANCE + "' 시트를 찾지 못했습니다. 탭 이름에 「입학」 이 들어가야 합니다."); return; }
+  var e = parseEntrance_(sh.getDataRange().getValues());
+  Logger.log('✅ [' + sh.getName() + '] 머리글 줄 = ' + (e.head + 1) + '행 · 열 : 반 ' + colName_(e.cols.c + 1) + ' · 번호 ' + colName_(e.cols.n + 1) +
+             ' · 이름 ' + colName_(e.cols.nm + 1) + ' · 백분위 ' + colName_(e.cols.pct + 1) + ' · 석차 ' + colName_(e.cols.rank + 1));
+  Logger.log('   학생 ' + e.rows.length + '줄 · 석차가 적힌 줄 ' + e.total + '개 (상위 % 를 낼 때 이 수로 나눕니다)');
+  e.rows.slice(0, 3).forEach(function (x) { Logger.log('   예) ' + x.c + '반 ' + x.n + '번 · 백분위 ' + x.pct + ' · 석차 ' + x.rank); });
+}
+
 
 
 /** getAll 의 학생 한 줄이 완전히 빈 줄인가 (이름·성적·목표·상담·모의고사 모두 없음) */
@@ -2162,7 +2235,7 @@ var SUSI_JH_MAX_ = 8;
 /* 이 Code.gs 의 버전. 화면(index.html)의 PAGE_VER 와 짝이 맞아야 합니다.
    「고쳤는데 화면이 그대로다」 의 원인은 거의 늘 새 버전 배포를 안 한 것이라,
    ping 응답에 실어 보내 화면이 스스로 알아채게 합니다. */
-var APP_VER = '2026-10-02b';
+var APP_VER = '2026-12-14';
 
 /**
  * 아무 칸에서나 4자리 연도를 뽑아냅니다.
@@ -2465,6 +2538,8 @@ function onOpen() {
         .addSeparator()
         .addItem('⑥ 시트 연결 상태 점검', 'menuCheckSetup')
         .addItem('⑦ 전체 점검 (문제 생겼을 때)', '연결테스트')
+        .addSeparator()
+        .addItem('⑧ 모의고사 예상 등급컷 칸 만들기', 'menuMockCuts')
         .addToUi();
   } catch (e) { /* 메뉴를 못 만들어도 무시 */ }
 }
@@ -3692,6 +3767,140 @@ function checkMockSheets() {
       Logger.log(v[info.startRow].slice(0, 25).join(' | '));
     }
   });
+}
+
+
+/* ══════════════════════════════════════════════════════════
+   모의고사 예상 등급컷 (2026.10.20 사용자 요청)
+
+   가채점 때는 시트에 원점수만 있고 정식 등급은 한 달 뒤에 나옵니다.
+   그 사이 **예상 등급컷**을 적으면 등급 칸이 저절로 채워지도록 합니다.
+
+   · 각 모의고사 탭의 **학생 표 오른쪽**(한 칸 띄우고)에 작은 표를 만듭니다.
+       ▼ 예상 등급컷 (그 등급 최저 원점수)
+       과목 | 1등급 | 2등급 | … | 8등급
+       국어 / 수학 / 영어 / 통합사회 / 통합과학 / 한국사
+     숫자 = **그 등급의 최저 원점수** (88 이면 88점 이상이 1등급) · 8등급 컷보다 낮으면 9등급.
+   · 영어·한국사는 절대평가라 컷이 정해져 있어 **미리 채워 둡니다** (사용자 결정).
+   · **등급 칸이 통째로 비어 있는 과목에만** 수식을 넣습니다 — 값이 하나라도 있는 열(정식 등급 등)은 절대 건드리지 않습니다.
+       =IF(AND(ISNUMBER(원점수), COUNT(컷 8칸)=8), COUNTIF(컷 8칸, ">"&원점수)+1, "")
+     원점수가 비면(결시) 등급도 빈칸 · 컷을 8칸 다 안 적으면 등급 칸도 빈칸.
+   · 정식 등급이 나오면 등급 칸에 그대로 덮어 적으면 됩니다 (수식은 그 칸만 사라짐).
+   · 여러 번 실행해도 안전합니다 — 표가 이미 있으면 그대로 두고, 우리 수식이 든 열은 다시 써도 결과가 같습니다.
+   · 홈페이지는 이 표를 읽지 않습니다 (등급 칸의 계산된 값만 읽음). 표 맨 위 칸에 글이 있어
+     analyzeMockSheet_ 의 머리글 이어 붙이기가 한국사에서 끊깁니다.
+   실행 : 시트 위 🔐 상담시스템 관리 → ⑧  (또는 편집기에서 모의고사등급컷)
+   ══════════════════════════════════════════════════════════ */
+var MOCK_CUT_TITLE_ = '▼ 예상 등급컷 (그 등급 최저 원점수)';
+var MOCK_CUT_FIXED_ = { '영어': [90, 80, 70, 60, 50, 40, 30, 20], '한국사': [40, 35, 30, 25, 20, 15, 10, 5] };
+
+function menuMockCuts() { showMsg_('모의고사 예상 등급컷', setupMockCuts_()); }
+function 모의고사등급컷() { Logger.log(String(setupMockCuts_()).replace(/<br>/g, '\n').replace(/<[^>]+>/g, '')); }
+
+function setupMockCuts_() {
+  var ss = getSpreadsheet_();
+  if (!ss) return '❌ 스프레드시트를 열 수 없습니다.';
+  var out = [];
+  MOCK_SHEETS.forEach(function (cfg) {
+    var sh = findSheet_(ss, cfg.name, cfg.keywords);
+    if (!sh) { out.push('· <b>' + cfg.name + '</b> : 탭이 없어 건너뜀'); return; }
+    out.push(mockCutsOne_(sh));
+  });
+  return out.join('<br>') +
+    '<br><br>📌 각 탭 오른쪽 표의 <b>국어·수학·통합사회·통합과학</b> 줄에 예상 등급컷(그 등급 최저점) 8칸을 적으면<br>' +
+    '비어 있던 등급 칸이 저절로 채워집니다. 정식 등급이 나오면 등급 칸에 그대로 덮어 적으세요.<br>' +
+    '📌 <b>영어·한국사</b>는 절대평가 컷을 미리 적어 두었고, 등급 칸은 <b>늘 이 표를 따릅니다</b> (원점수가 빈 학생은 빈칸).';
+}
+
+function mockCutsOne_(sh) {
+  var v = sh.getDataRange().getValues();
+  var r1 = v[0] || [], r2 = v[1] || [];
+  var width = Math.max(r1.length, r2.length);
+
+  // 1) 표 자리 : 이미 있으면 그 자리 · 없으면 머리글 맨 오른쪽에서 한 칸 띄움
+  var cut0 = -1, lastHead = -1;
+  for (var c = 0; c < width; c++) {
+    if (String(r1[c] || '').indexOf('예상 등급컷') !== -1) { cut0 = c; break; }
+    if (String(r1[c] || '').trim() !== '' || String(r2[c] || '').trim() !== '') lastHead = c;
+  }
+  var made = false;
+  if (cut0 === -1) {
+    cut0 = lastHead + 2;
+    // ⚠️ 그 자리(1~9행 · 9칸)에 무엇이든 적혀 있으면 덮어쓰지 않고 오른쪽 빈 곳으로 옮깁니다
+    var busy = function (c0) {
+      for (var rr = 0; rr < Math.min(v.length, 3 + MOCK_SUBJECTS.length + 1); rr++)
+        for (var cc = c0; cc < c0 + 9; cc++) if (String((v[rr] || [])[cc] == null ? '' : v[rr][cc]).trim() !== '') return true;
+      return false;
+    };
+    while (busy(cut0)) cut0++;
+    var need = cut0 + 9;
+    if (sh.getMaxColumns() < need) sh.insertColumnsAfter(sh.getMaxColumns(), need - sh.getMaxColumns());
+    var tbl = [[MOCK_CUT_TITLE_, '', '', '', '', '', '', '', ''],
+               ['과목', '1등급', '2등급', '3등급', '4등급', '5등급', '6등급', '7등급', '8등급']];
+    MOCK_SUBJECTS.forEach(function (sub) {
+      var row = [sub], fx = MOCK_CUT_FIXED_[sub];
+      for (var k = 0; k < 8; k++) row.push(fx ? fx[k] : '');
+      tbl.push(row);
+    });
+    sh.getRange(1, cut0 + 1, tbl.length, 9).setValues(tbl);
+    sh.getRange(1, cut0 + 1, 1, 9).merge().setFontWeight('bold').setBackground('#fde68a');
+    sh.getRange(2, cut0 + 1, 1, 9).setFontWeight('bold').setBackground('#fef3c7').setHorizontalAlignment('center');
+    sh.getRange(3, cut0 + 1, MOCK_SUBJECTS.length, 1).setFontWeight('bold');
+    sh.getRange(3, cut0 + 2, MOCK_SUBJECTS.length, 8).setBackground('#fffbeb').setHorizontalAlignment('center');
+    sh.getRange(3 + MOCK_SUBJECTS.length, cut0 + 1)
+      .setValue('8칸을 모두 적으면 비어 있던 등급 칸이 저절로 채워집니다 · 정식 등급이 나오면 등급 칸에 덮어 적으세요 · 영어·한국사는 늘 이 표를 따릅니다');
+    made = true;
+  }
+
+  // 2) 등급 칸 수식 — 통째로 비었거나 우리 수식만 든 열에만
+  var info = analyzeMockSheet_(v);
+  var studs = [];
+  for (var r = info.startRow; r < v.length; r++) {
+    if (!isNaN(toInt_(v[r][0])) && !isNaN(toInt_(v[r][1]))) studs.push(r);
+  }
+  var filled = [], kept = [], miss = [];
+  if (!studs.length) return '· <b>' + sh.getName() + '</b> : 등급컷 표 ' + (made ? '만듦' : '이미 있음') + ' · 학생 줄이 없어 수식은 안 넣음';
+  var first = studs[0], last = studs[studs.length - 1];
+
+  MOCK_SUBJECTS.forEach(function (sub, si) {
+    var col = info.cols[sub] || {};
+    if (!(col.s >= 0) || !(col.g >= 0)) { miss.push(sub); return; }
+    var cutRow = 3 + si;                                      // 표에서 그 과목 줄 (1부터)
+    var cutRef = '$' + colName_(cut0 + 2) + '$' + cutRow + ':$' + colName_(cut0 + 9) + '$' + cutRow;
+    var rng = sh.getRange(first + 1, col.g + 1, last - first + 1, 1);
+    var fs = rng.getFormulas();
+    // 영어·한국사(절대평가 · 컷을 미리 채움)는 이미 등급이 적혀 있어도 늘 표를 따릅니다 (2026.10.20 사용자 결정 「모든 달 표를 따르게」)
+    var fixed = !!MOCK_CUT_FIXED_[sub];
+    var ok = true;
+    for (var i = 0; i < fs.length && ok && !fixed; i++) {
+      var val = v[first + i] ? v[first + i][col.g] : '';
+      var f = String(fs[i][0] || '');
+      if (f) { if (f.indexOf(cutRef) === -1) ok = false; }   // 다른 수식이 있음 → 건드리지 않음
+      else if (String(val == null ? '' : val).trim() !== '') ok = false;   // 값이 있음 → 건드리지 않음
+    }
+    if (!ok) { kept.push(sub); return; }
+    var raw = colName_(col.s + 1);
+    var swapped = 0;
+    // 학생 줄만 씁니다 (사이에 낀 다른 줄은 그대로) — 이어진 학생 줄끼리 한 번에
+    for (var a = 0; a < studs.length; ) {
+      var b = a;
+      while (b + 1 < studs.length && studs[b + 1] === studs[b] + 1) b++;
+      var out = [];
+      for (var j = studs[a]; j <= studs[b]; j++) {
+        var R = j + 1, f0 = String(fs[j - first][0] || ''), v0 = v[j] ? v[j][col.g] : '';
+        if (f0.indexOf(cutRef) === -1 && (f0 || String(v0 == null ? '' : v0).trim() !== '')) swapped++;
+        out.push(['=IF(AND(ISNUMBER(' + raw + R + '),COUNT(' + cutRef + ')=8),COUNTIF(' + cutRef + ',">"&' + raw + R + ')+1,"")']);
+      }
+      sh.getRange(studs[a] + 1, col.g + 1, out.length, 1).setFormulas(out);
+      a = b + 1;
+    }
+    filled.push(sub + (swapped ? '(적혀 있던 등급 ' + swapped + '칸 → 표 기준)' : ''));
+  });
+
+  return '· <b>' + sh.getName() + '</b> : 등급컷 표 ' + (made ? '<b>새로 만듦</b> (' + colName_(cut0 + 1) + '1)' : '이미 있음 (' + colName_(cut0 + 1) + '1)') +
+         (filled.length ? ' · 수식 넣음 <b>' + filled.join('·') + '</b>' : '') +
+         (kept.length ? ' · 그대로 둠(이미 등급 있음) ' + kept.join('·') : '') +
+         (miss.length ? ' · 열을 못 찾음 ' + miss.join('·') : '');
 }
 
 
