@@ -4859,10 +4859,18 @@ function top1Slots(){
   SEMESTERS.forEach((sem,i)=>{
     const later=SEMESTERS.slice(i+1).some(x=>naesinSemHasAny(x.key));
     if(later) out.push({sem:sem.key,ex:'최종',label:sem.label+' 학기말'});
-    else ['1차','2차'].forEach(ex=>out.push({sem:sem.key,ex:ex,label:sem.label+' '+ex}));
+    else{
+      // 진행 중인 학기 : 1차 · 2차 따로 + **학기말이 나온 과목은 학기말 한 칸** (2026.12.14 사용자 결정 (나))
+      //   그 학생의 그 과목이 학기말까지 나왔으면(넷 다) 1차·2차 칸에서는 빼고 「학기말」 칸에서만 셉니다.
+      //   예) 2차시험 9등급 2 · 학기말 9등급 1 인 과목 → 학기말 1 로 셈 (예전엔 1차 1 + 2차 2 를 둘 다 셌음)
+      ['1차','2차'].forEach(ex=>out.push({sem:sem.key,ex:ex,label:sem.label+' '+ex,skipFin:true}));
+      out.push({sem:sem.key,ex:'최종',label:sem.label+' 학기말'});
+    }
   });
-  return out.filter(sl=>arr.some(s=>NS(sl.sem).some(subj=>top1Grade((s.naesin[sl.sem]||{})[subj],sl.ex)!=null)));
+  return out.filter(sl=>arr.some(s=>NS(sl.sem).some(subj=>top1GradeAt((s.naesin[sl.sem]||{})[subj],sl)!=null)));
 }
+// 칸(sl) 하나에서 셀 등급 — 진행 중인 학기의 1차·2차 칸은 학기말이 나온 과목을 뺍니다
+function top1GradeAt(o,sl){return (sl.skipFin&&top1Grade(o,'최종')!=null)?null:top1Grade(o,sl.ex);}
 // 그 칸의 등급 — 시험 점수가 있어야만 (학기말은 1·2차 시험 + 1·2차 수행 넷 다 있어야)
 function top1Grade(o,ex){
   if(!o)return null;
@@ -4874,11 +4882,11 @@ function top1Short(b){return String(b).replace(/^공통|^통합/,'');}   // 공�
 function top1Info(s,slots,cuts){
   const all=[],all9=[];
   const per=slots.map(sl=>{
-    const gs=NS(sl.sem).map(subj=>top1Grade((s.naesin[sl.sem]||{})[subj],sl.ex)).filter(x=>x!=null);
+    const gs=NS(sl.sem).map(subj=>top1GradeAt((s.naesin[sl.sem]||{})[subj],sl)).filter(x=>x!=null);
     all.push(...gs);
     // 9등급 — 5등급을 센 바로 그 과목들만 (시험 점수가 있는 과목)
     NS(sl.sem).forEach(subj=>{const o=(s.naesin[sl.sem]||{})[subj];
-      if(top1Grade(o,sl.ex)!=null&&o._g9&&o._g9[sl.ex]!=null)all9.push(o._g9[sl.ex]);});
+      if(top1GradeAt(o,sl)!=null&&o._g9&&o._g9[sl.ex]!=null)all9.push(o._g9[sl.ex]);});
     return gs.length?{avg:gs.reduce((a,b)=>a+b,0)/gs.length,ones:gs.filter(x=>x===1).length}:null;
   });
   if(!all.length)return null;
@@ -4888,7 +4896,7 @@ function top1Info(s,slots,cuts){
   const byG={1:[],2:[],3:[]};
   bases.forEach(b=>{
     let li=-1,gr=null;
-    slots.forEach((sl,si)=>{if(NS(sl.sem).indexOf(b)<0)return;const g=top1Grade((s.naesin[sl.sem]||{})[b],sl.ex);if(g!=null){li=si;gr=g;}});
+    slots.forEach((sl,si)=>{if(NS(sl.sem).indexOf(b)<0)return;const g=top1GradeAt((s.naesin[sl.sem]||{})[b],sl);if(g!=null){li=si;gr=g;}});
     if(li<0||!byG[gr])return;
     let gap='';
     if(gr>1){                                                  // 한 등급 위 컷까지 모자란 점수
@@ -4918,7 +4926,7 @@ function top1Html(){
     '<td class="txt" style="color:#16a34a;font-weight:700">'+(x.i.g2.length?x.i.g2.join(' · '):'<span class="mut">-</span>')+'</td>'+
     '<td class="txt" style="color:var(--down);font-weight:700">'+(x.i.g3.length?x.i.g3.join(' · '):'<span class="mut">-</span>')+'</td></tr>').join('');
   return '<div class="sub" style="margin-left:0;">학기·차수 버튼과 상관없이 <b>'+slots.map(sl=>sl.label).join(' + ')+'</b> 를 합쳐 봅니다 '+
-    '(2학기 2차고사 점수가 들어오면 그 칸이 저절로 더해집니다). <b>9등급 평균이 좋은 순</b>으로 '+TOP1_N+'명. '+
+    '(진행 중인 학기는 1차·2차 따로 보되, <b>학기말까지 나온 과목은 1차·2차 대신 「학기말」 칸에서 한 번만</b> 셉니다). <b>9등급 평균이 좋은 순</b>으로 '+TOP1_N+'명. '+
     '<b>1등급 · 2등급 · 3등급 과목</b> = 과목마다 <b>가장 최근에 본 시험</b>의 등급. '+
     '괄호 = <b>한 등급 위 컷</b>(그 시험에서 그 등급을 받은 학생의 가장 낮은 점수)까지 모자란 점수 (학기말은 환산총점 기준). '+
     '이름 옆 <b>(9등급 …)</b> = 같은 시험·과목의 9등급 환산 평균.</div>'+
