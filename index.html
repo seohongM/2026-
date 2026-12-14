@@ -5035,6 +5035,17 @@ function renderGradeNaesin(){
   //    평균은 소수 둘째 자리로 견줍니다 (화면에 보이는 값이 같으면 같은 것으로).
   const TOP_N=50;
   const r2=v=>Math.round(v*100);
+  // 학년 합산 석차 (2026.12.14 사용자 요청 「학년 총 합친 석차 · 1학기와 2학기 모든 시험 점수의 합산」 →
+  //    「두 학기 학기말」 · 「석차백분율 평균」 고름). 위 학기·차수 버튼과 상관없이 늘 같은 값.
+  //    = 학기마다 학기말(1·2차 시험 + 1·2차 수행 넷 다 → 환산총점) 과목을 모아 과목마다 석차백분율 → 평균 순 (trkCombo · 학생 추적 관찰과 같은 계산)
+  //    과목 = 학생 절반 이상이 학기말을 낸 과목 · 학생 = 그 과목을 모두 낸 학생끼리 (자퇴·전학생은 「-」)
+  const yrSlots=[1,2].map(k=>({sem:k,ex:'final',label:k+'학기 학기말'}))
+      .filter(sl=>((ALL&&ALL.students)||[]).some(r=>Object.keys(mvExamScores(r,sl)).length));
+  const yrCombo=yrSlots.length?trkCombo(yrSlots):null;
+  const yrIdx={};((ALL&&ALL.students)||[]).forEach((r,i)=>{yrIdx[r.c+'-'+r.n]=i;});
+  const yrCell=st=>{const r=yrCombo&&yrCombo.by[yrIdx[st.ban+'-'+st.num]];
+    return r?'<td style="font-weight:700">'+r.rank+'<span class="mut">/'+yrCombo.total+'</span></td>':'<td class="mut">-</td>';};
+  const yrHead='<th>학년 합산 석차<br><span class="mut">'+(yrCombo?yrCombo.labels.map(t=>t.replace('학기 학기말','학기')).join('·')+' 학기말 '+yrCombo.n+'과목':'학기말 대기')+'</span></th>';
   const topStu=withAvg.slice().sort((a,b)=>(r2(a.avg)-r2(b.avg))||
       ((a.avg9==null)-(b.avg9==null))||(a.avg9!=null&&b.avg9!=null?r2(a.avg9)-r2(b.avg9):0)||b.ones-a.ones).slice(0,TOP_N);
   // 과목마다 몇 등급인지 「5등급(9등급)」 으로 (2026.10.02 사용자 요청 — 그 학기 과목 전부, 2학기는 정보까지 7과목)
@@ -5048,7 +5059,7 @@ function renderGradeNaesin(){
     ' <span style="font-weight:700">(<span style="color:#0f172a">5등급 '+x.avg.toFixed(2)+'</span>'+
     (x.avg9!=null?' · <span style="color:#7c3aed">9등급 '+x.avg9.toFixed(2)+'</span>':'')+')</span></td><td>'+x.s.ban+'반</td>'+
     NS(sem).map(subj=>subjCell(x.s,subj)).join('')+
-    '<td class="raw">'+x.avg.toFixed(2)+'</td><td>'+x.ones+'개</td></tr>').join('');
+    '<td class="raw">'+x.avg.toFixed(2)+'</td><td>'+x.ones+'개</td>'+yrCell(x.s)+'</tr>').join('');
 
   const iLabel=gradeNaesinExam==='최종'?'미이수(I)':EX.lab+' I(40점 미만)';
 
@@ -5082,7 +5093,7 @@ function renderGradeNaesin(){
     '<div class="tscroll"><table><thead><tr><th class="name">학급</th>'+NS(sem).map(subj=>'<th>'+subj+'</th>').join('')+'<th>전체</th></tr></thead><tbody>'+csRows+csTotal+'</tbody></table></div>'+
 
     // ⑦ 은 그대로 · ⑧ 은 「상위권 1등급 추이」 로 바꿈 (2026.10.01) — 칸이 많아 둘 다 한 줄을 다 씁니다
-    secHTML('⑦ 최우수 그룹 (5등급 평균 순 · 상위 '+TOP_N+')','star')+'<div class="sub" style="margin-left:0;">위에서 고른 학기·차수 기준. <b>「등급평균」(5등급) 이 좋은 순서</b>로 줄 세우고, 5등급 평균이 같으면 <b>9등급 평균</b>이 좋은 학생이 앞입니다. 이름 옆 = <b>(5등급 평균 · 9등급 평균)</b>. 과목 칸 = <b>5등급(9등급)</b>. 「등급평균」 은 지금 5등급제 평균입니다.</div><div class="tscroll tall"><table><thead><tr><th>순위</th><th class="name">학번 (이름)</th><th>반</th>'+NS(sem).map(subj=>'<th>'+top1Short(subj)+'<br><span class="mut">5(9)</span></th>').join('')+'<th>등급평균 (5등급)</th><th>1등급</th></tr></thead><tbody>'+topRows+'</tbody></table></div>'+
+    secHTML('⑦ 최우수 그룹 (5등급 평균 순 · 상위 '+TOP_N+')','star')+'<div class="sub" style="margin-left:0;">위에서 고른 학기·차수 기준. <b>「등급평균」(5등급) 이 좋은 순서</b>로 줄 세우고, 5등급 평균이 같으면 <b>9등급 평균</b>이 좋은 학생이 앞입니다. 이름 옆 = <b>(5등급 평균 · 9등급 평균)</b>. 과목 칸 = <b>5등급(9등급)</b>. 「등급평균」 은 지금 5등급제 평균입니다. <b>학년 합산 석차</b> = 1·2학기 <b>학기말</b>(1·2차 시험 + 1·2차 수행)의 과목마다 석차백분율을 낸 뒤 평균한 학년 석차 · 위 버튼과 상관없이 같음 · 학기말이 다 나온 과목만 (수행이 덜 들어온 과목은 들어오면 저절로 더해짐).</div><div class="tscroll tall"><table><thead><tr><th>순위</th><th class="name">학번 (이름)</th><th>반</th>'+NS(sem).map(subj=>'<th>'+top1Short(subj)+'<br><span class="mut">5(9)</span></th>').join('')+'<th>등급평균 (5등급)</th><th>1등급</th>'+yrHead+'</tr></thead><tbody>'+topRows+'</tbody></table></div>'+
     secHTML('⑧ 상위권 1등급 추이 (9등급 평균 순 · 상위 '+TOP1_N+')','trending-up')+top1Html()+
 
     secHTML('⑨ '+iLabel+' 학생 명단','alert-triangle')+'<div class="sub" style="margin-left:0;">'+EX.lab+' 40점 미만(I) — 최우선 지도 대상</div>'+
@@ -5770,8 +5781,8 @@ const trkTop=(rank,total)=>(rank&&total)?rank/total*100:null;
 //   시험 = mvExamSlots() (오른·내린 학생과 같은 차례 — 지금 1학기 학기말 + 2학기 1차 · 2학기 2차가 들어오면 저절로 1학기 학기말 + 2학기 1차 + 2학기 2차)
 //   과목 = 시험마다 학생 절반 이상이 본 과목(mvCommonKeys)을 모두 모음 (지금 6 + 7 = 13개)
 //   과목마다 그 시험 점수가 있는 학생끼리 석차백분율 → **13개 평균**이 작을수록 앞 · 학생 = 그 과목을 모두 본 학생끼리 (mvExamRank 와 같은 규칙)
-function trkCombo(){
-  const rows=(ALL&&ALL.students)||[], slots=mvExamSlots();
+function trkCombo(slotsArg){
+  const rows=(ALL&&ALL.students)||[], slots=slotsArg||mvExamSlots();
   const parts=[];
   slots.forEach((sl,j)=>{const maps=rows.map(r=>mvExamScores(r,sl)), ks=mvCommonKeys(maps);
     ks.forEach(k=>{const vs=maps.map(m=>m[k]?m[k][0]:null).filter(v=>v!==null);
