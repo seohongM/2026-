@@ -1407,9 +1407,13 @@ function subjectCalc_(gRow, si, ranks, cuts, tr) {
   //   2 = 1·2차 시험  : 시험 둘은 있고 수행이 덜 들어옴          → 위의 변환점
   //   1 = 1차 시험    : 1차시험만 있음                            → 1차시험·1차등급
   //   0 = 없음        : 시험 점수가 없음 (결시 · 수행만 먼저 적음) → 평균에 안 넣음
-  if (o.exam1 !== '' && o.exam2 !== '' && o.eval1 !== '' && o.eval2 !== '') o.stage = 3;
+  //   ⚠️ 「있다」 = **숫자가 적혀 있다** (2026.12.14 사용자 지시 「자퇴를 0점으로 읽으면 안 되고 석차에서 빼야」).
+  //      「자퇴」·「미인정결」 같은 글자나 #VALUE! 는 점수가 없는 것으로 봅니다 — 석차(buildGradeRanks_)와 같은 기준.
+  //      예전엔 칸이 비었는지만 봐서, 2차시험 칸에 「자퇴」 를 적으면 2학기 1차 성적까지 평균에서 빠졌습니다.
+  var e1n = toNum_(gRow[i + 4]), e2n = toNum_(gRow[i + 5]);
+  if (n1 !== null && n2 !== null && e1n !== null && e2n !== null) o.stage = 3;
   else if (o.mid !== null)                         o.stage = 2;
-  else if (o.exam1 !== '' && o.exam2 === '')       o.stage = 1;
+  else if (n1 !== null && n2 === null)             o.stage = 1;
   else                                             o.stage = 0;
 
   // ── 현재 등급에서 한 등급 올리는 데 필요한 점수 ──
@@ -1422,7 +1426,7 @@ function subjectCalc_(gRow, si, ranks, cuts, tr) {
   // 학기말 기준은 **2차시험 점수가 들어온 뒤에만** 씁니다 (2026.09.30 사용자 결정).
   // 1차시험만 본 학기(지금 2학기)는 시트의 환산총점·최종등급이 1차만 반영한 값이라
   // 1차 점수 · 1차등급 기준으로 냅니다. 1학기는 2차시험까지 있으므로 예전과 같습니다.
-  if (o.exam2 !== '' && o.hasAny && nt !== null && !isNaN(gfNum) && gfNum >= 1 && gfNum <= 5) {
+  if (n2 !== null && o.hasAny && nt !== null && !isNaN(gfNum) && gfNum >= 1 && gfNum <= 5) {
     nowGrade = gfNum; nowScore = nt; cutMap = ct.final; o.upBasis = '환산총점';
   } else if (o.exam1 !== '' && n1 !== null && !isNaN(g1Num) && g1Num >= 1 && g1Num <= 5) {
     nowGrade = g1Num; nowScore = n1; cutMap = ct.first; o.upBasis = '1차 점수';
@@ -2231,7 +2235,7 @@ var SUSI_JH_MAX_ = 8;
 /* 이 Code.gs 의 버전. 화면(index.html)의 PAGE_VER 와 짝이 맞아야 합니다.
    「고쳤는데 화면이 그대로다」 의 원인은 거의 늘 새 버전 배포를 안 한 것이라,
    ping 응답에 실어 보내 화면이 스스로 알아채게 합니다. */
-var APP_VER = '2026-11-24';
+var APP_VER = '2026-12-14';
 
 /**
  * 아무 칸에서나 4자리 연도를 뽑아냅니다.
