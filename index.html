@@ -171,6 +171,10 @@
 #view-stats .trk-det-in{display:flex;gap:18px;flex-wrap:wrap;padding:6px 2px;}
 #view-stats .trk-chart{flex:1 1 420px;height:240px;min-width:300px;}
 #view-stats .trk-side{flex:1 1 320px;min-width:280px;}
+#view-stats .trk-subj{margin-top:12px;border-top:1px solid var(--border);padding-top:12px;}
+#view-stats .trk-subj-in{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;}
+#view-stats .trk-subj-chart{flex:1 1 420px;height:220px;min-width:300px;}
+#view-stats .trk-subj-tab{flex:1 1 360px;min-width:300px;}
 #view-stats .trk-sug{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:13px;line-height:1.5;color:var(--ink);}
 #view-stats .trk-tag{display:inline-block;white-space:nowrap;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;border:1px solid;}
 #view-stats .trk-red{color:#b91c1c;background:#fef2f2;border-color:#fecaca;}
@@ -5801,8 +5805,24 @@ const trkTop=(rank,total)=>(rank&&total)?rank/total*100:null;
 //   시험 = mvExamSlots() (오른·내린 학생과 같은 차례 — 지금 1학기 학기말 + 2학기 1차 · 2학기 2차가 들어오면 저절로 1학기 학기말 + 2학기 1차 + 2학기 2차)
 //   과목 = 시험마다 학생 절반 이상이 본 과목(mvCommonKeys)을 모두 모음 (지금 6 + 7 = 13개)
 //   과목마다 그 시험 점수가 있는 학생끼리 석차백분율 → **13개 평균**이 작을수록 앞 · 학생 = 그 과목을 모두 본 학생끼리 (mvExamRank 와 같은 규칙)
+// 합산 석차에 넣을 시험 (2026.12.15 사용자 지적 「2학기도 학기말 다 올라갔다」) — mvExamSlots 는 마지막 학기를 늘 1차·2차로 보므로
+//   2학기 학기말이 다 나온 뒤에도 2학기 1차 + 2차(두 번)를 세고 학기말은 빠졌습니다.
+//   → 마지막 학기의 학기말이 **다 나왔으면**(학기말을 학생 절반 이상이 낸 과목 ⊇ 1차를 절반 이상이 본 과목) 1차·2차 대신 학기말 한 칸.
+//   그러면 합산 석차 = 1학기 학기말 + 2학기 학기말 = **1학년 최종 석차** (⑦ 학년 합산 석차와 같은 값). 덜 나왔으면 예전처럼.
+//   ⚠️ 학생 추적 관찰에만 씁니다 — 오른·내린 학생 · 개별 상담 평균 줄(인쇄에 나옴)은 그대로 mvExamSlots.
+function trkComboSlots(){
+  const base=mvExamSlots(), rows=(ALL&&ALL.students)||[];
+  if(!base.length)return base;
+  const last=base[base.length-1].sem;
+  if(base.some(sl=>sl.sem===last&&sl.ex==='final'))return base;
+  const fin={sem:last,ex:'final',label:last+'학기 학기말'};
+  const keysOf=sl=>mvCommonKeys(rows.map(r=>mvExamScores(r,sl)));
+  const fk=keysOf(fin), k1=keysOf({sem:last,ex:1});
+  if(!fk.length||!k1.every(k=>fk.indexOf(k)>=0))return base;
+  return base.filter(sl=>sl.sem!==last).concat([fin]);
+}
 function trkCombo(slotsArg){
-  const rows=(ALL&&ALL.students)||[], slots=slotsArg||mvExamSlots();
+  const rows=(ALL&&ALL.students)||[], slots=slotsArg||trkComboSlots();
   const parts=[];
   slots.forEach((sl,j)=>{const maps=rows.map(r=>mvExamScores(r,sl)), ks=mvCommonKeys(maps);
     ks.forEach(k=>{const vs=maps.map(m=>m[k]?m[k][0]:null).filter(v=>v!==null);
@@ -5813,7 +5833,7 @@ function trkCombo(slotsArg){
     pop.push({i,p:Math.round(parts.reduce((a,q)=>a+q.f(q.maps[i][q.k][0]),0)/parts.length*1e6)/1e6});});
   mvRank(pop,r=>-r.p,'rank');
   const by={};pop.forEach(r=>{by[r.i]=r;});
-  return {by,total:pop.length,n:parts.length,labels:slots.map(s=>s.label)};
+  return {by,total:pop.length,n:parts.length,labels:slots.map(s=>s.label),fin:slots.every(s=>s.ex==='final')&&slots.length>1};
 }
 const trkPct=v=>v==null?'-':'상위 '+(v<10?v.toFixed(1):Math.round(v))+'%';
 
@@ -5861,9 +5881,10 @@ function trkDelta(d,dr){if(d==null)return '<span class="dz">-</span>';const v=Ma
   return p+q;}
 
 // 줄을 눌렀을 때 — 그 학생의 변화 그래프 + 상담 제안
+function trkCmbName(combo){return combo&&combo.fin?'1학년 최종 석차':'합산 석차';}
 function trkDetailHtml(r,slots,combo){
   const L=[], fromTo=(a,b)=>trkPct(a)+' → '+trkPct(b);
-  const cName=combo?'합산 석차('+combo.labels.join('+')+')':'합산 석차';
+  const cName=combo?trkCmbName(combo)+'('+combo.labels.join('+')+')':'합산 석차';
   const entCmb=()=>'입학 때 '+r.ent.rank+'/'+r.ent.total+'등('+trkPct(r.ent.top)+') → '+cName+' '+r.cmb.rank+'/'+r.cmb.total+'등('+trkPct(r.cmb.top)+')';
   const lastLabel=r.li>=0?slots[r.li].label:'';
   r.tags.forEach(t=>{
@@ -5877,7 +5898,50 @@ function trkDetailHtml(r,slots,combo){
   const crit='<div class="mut" style="margin-top:6px;">기준 : 입학보다 합산 석차가 상위 '+TRK_DROP_ENT+'%p 이상 내려감 · 바로 앞 시험보다 '+TRK_DROP_RECENT+'%p 이상 내려감 · 입학보다 합산 석차가 '+TRK_RISE+'%p 이상 오름 · 가장 최근 시험에서 한 과목이 다른 과목 평균보다 '+TRK_WEAK+'등급 이상 낮음</div>';
   return '<div class="trk-det-in"><div class="trk-chart"><canvas id="trkChart"></canvas></div><div class="trk-side">'+
     '<div style="font-weight:800;margin-bottom:6px;">'+esc(r.s.name)+' · 필요한 상담</div>'+sug+crit+
-    '<button class="btn" style="margin-top:10px;" onclick="trkGo('+r.s.ban+','+r.s.num+')">개별 상담 화면으로 →</button></div></div>';
+    '<button class="btn" style="margin-top:10px;" onclick="trkGo('+r.s.ban+','+r.s.num+')">개별 상담 화면으로 →</button></div></div>'+
+    '<div class="trk-subj"><div style="font-weight:800;margin-bottom:6px;">과목별 등급 · 석차 변화</div>'+
+    '<span class="seg sm" id="trkSubjSeg">'+trkBases().map(b=>'<button data-b="'+esc(b)+'"'+(trkSubj===b?' class="on"':'')+'>'+esc(top1Short(b))+'</button>').join('')+'</span>'+
+    '<div id="trkSubjBox"></div></div>';
+}
+// ── 과목별 등급 · 석차 변화 (2026.12.15 사용자 요청 「과목별로 클릭하여 등급과 석차 변화 · 공통국어1과 2는 같은 과목」) ──
+//   과목 = 학기 표시를 뗀 이름(공통국어1·2 → 국어) · 시험 = 학기마다 1차 · 2차 · 학기말 중 그 과목 점수가 있는 것
+//   과목 석차 = 그 시험 그 과목 점수가 있는 학생끼리 점수 높은 순 (같은 점수 = 같은 등수) · 학기말 = 1·2차 시험 + 1·2차 수행 넷 다 있는 학생의 환산총점
+let trkSubj=null;
+const TRK_EX=[['1차','1차시험','1차등급'],['2차','2차시험','2차등급'],['최종','환산총점','최종등급']];
+function trkBases(){const out=[];[1,2].forEach(k=>NS(k).forEach(b=>{if(out.indexOf(b)<0)out.push(b);}));return out;}
+function trkSubjScore(o,ex,sf){if(!o)return null;if(ex==='최종')return subjFinalComplete(o)?o[sf]:null;return o[sf];}
+function trkSubjRows(s,b){
+  const out=[];
+  [1,2].forEach(sem=>{if(NS(sem).indexOf(b)<0)return;
+    TRK_EX.forEach(([ex,sf,gf])=>{
+      const all=[...students.values()].map(x=>trkSubjScore((x.naesin[sem]||{})[b],ex,sf)).filter(v=>v!=null);
+      if(!all.length)return;                                   // 아무도 안 본 시험은 줄을 안 만듦
+      const o=(s.naesin[sem]||{})[b], v=trkSubjScore(o,ex,sf);
+      const lab=sem+'학기 '+(ex==='최종'?'학기말':ex);
+      if(v==null){out.push({lab,v:null});return;}
+      const rank=all.filter(x=>x>v).length+1, total=all.length;
+      out.push({lab,v,g:o[gf],g9:o._g9&&o._g9[ex]!=null?o._g9[ex]:null,rank,total,top:trkTop(rank,total)});
+    });});
+  return out;
+}
+function trkSubjRender(r){
+  const box=document.getElementById('trkSubjBox'); if(!box||!trkSubj)return;
+  const rows=trkSubjRows(r.s,trkSubj);
+  const tb=rows.map(x=>'<tr><td class="txt">'+esc(x.lab)+'</td>'+(x.v==null?'<td class="mut" colspan="4">-</td>':
+    '<td>'+tidyNum(x.v)+'</td><td><b>'+(x.g!=null?x.g:'-')+'</b>'+(x.g9!=null?'<span class="mut"> ('+x.g9+')</span>':'')+'</td><td><b>'+x.rank+'</b><span class="mut">/'+x.total+'</span></td><td>'+trkPct(x.top)+'</td>')+'</tr>').join('');
+  box.innerHTML='<div class="trk-subj-in"><div class="trk-subj-chart"><canvas id="trkSubjChart"></canvas></div>'+
+    '<div class="trk-subj-tab"><table><thead><tr><th class="txt">시험</th><th>점수</th><th>5등급<span class="mut">(9등급)</span></th><th>과목 석차</th><th>상위 %</th></tr></thead><tbody>'+
+    (tb||'<tr><td colspan="5" class="mut">성적이 없습니다.</td></tr>')+'</tbody></table>'+
+    '<div class="mut" style="margin-top:6px;">'+esc(top1Short(trkSubj))+' = 학기마다 같은 과목(1학기·2학기)을 한 줄로 봅니다. 과목 석차 = 그 시험 그 과목을 본 학생끼리 점수 순 (학기말 = 환산총점).</div></div></div>';
+  if(typeof Chart==='undefined')return;const el=document.getElementById('trkSubjChart');if(!el)return;
+  if(charts.trkSubj)charts.trkSubj.destroy();
+  const pts=rows.filter(x=>x.v!=null);if(!pts.length)return;
+  const vals=pts.map(x=>x.top), lo=Math.max(0,Math.floor((Math.min(...vals)-10)/10)*10), hi=Math.min(100,Math.ceil((Math.max(...vals)+10)/10)*10);
+  charts.trkSubj=new Chart(el,{type:'line',data:{labels:rows.map(x=>x.lab),datasets:[{label:'과목 석차 (상위 %)',data:rows.map(x=>x.v==null?null:x.top),borderColor:'#16a34a',backgroundColor:'#16a34a',tension:0,pointRadius:4,spanGaps:true}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},
+      tooltip:{callbacks:{label:c=>{const x=rows[c.dataIndex];return x&&x.v!=null?(x.rank+'/'+x.total+'등 · '+trkPct(x.top)+' · '+x.g+'등급'+(x.g9!=null?'('+x.g9+')':'')):'';}}}},
+      scales:{y:{reverse:true,min:lo,max:hi,title:{display:true,text:'과목 상위 % (위로 갈수록 좋음)',font:{family:'Pretendard',size:10}},ticks:{font:{family:'Pretendard'}}},
+              x:{ticks:{font:{family:'Pretendard',size:10}}}}}});
 }
 function trkDrawChart(r,slots){
   if(typeof Chart==='undefined')return;const el=document.getElementById('trkChart');if(!el)return;
@@ -5905,8 +5969,8 @@ function renderTrack(){
   else if(trkEnt.missing)note='<div class="notice">시트에서 「입학성적」 탭을 찾지 못했습니다 (탭 이름에 「입학」 이 들어가야 합니다). 지금은 내신 시험 석차만 나옵니다.</div>';
   const cols=5+slots.length;
   const head='<thead><tr><th class="name">학번 (이름)</th><th>반</th><th>입학 석차</th>'+slots.map(s=>'<th>'+esc(s.label)+'</th>').join('')+
-    '<th>합산 석차<br><span class="mut">'+(combo?esc(combo.labels.join(' + ')):'-')+'</span></th>'+
-    '<th>입학 대비<br><span class="mut">합산 석차</span></th><th class="txt">상담 필요</th></tr></thead>';
+    '<th>'+trkCmbName(combo)+'<br><span class="mut">'+(combo?esc(combo.labels.join(' + ')):'-')+'</span></th>'+
+    '<th>입학 대비<br><span class="mut">'+trkCmbName(combo)+'</span></th><th class="txt">상담 필요</th></tr></thead>';
   const body=list.map(r=>{const k=r.s.ban+'-'+r.s.num, open=trkOpen===k;
     return '<tr class="trk-row'+(open?' on':'')+'" data-k="'+k+'"><td class="name">'+hak(r.s)+' '+esc(r.s.name)+(isDropped(r.s.ban,r.s.num)?DROP_TAG:'')+'</td><td>'+r.s.ban+'반</td><td>'+trkCell(r.ent)+'</td>'+
       r.ex.map(trkCell).map(c=>'<td>'+c+'</td>').join('')+'<td>'+trkCell(r.cmb)+'</td><td>'+trkDelta(r.dEnt,r.dRank)+'</td><td class="txt">'+(r.tags.length?r.tags.map(trkTagHtml).join(' '):'<span class="mut">-</span>')+'</td></tr>'+
@@ -5920,15 +5984,20 @@ function renderTrack(){
       '<label class="trk-chk"><input type="checkbox" id="trkNeed"'+(trkOnlyNeed?' checked':'')+'> 상담이 필요한 학생만</label>'+
     '</div>'+
     '<div class="sub" style="margin-left:0;">칸 = <b>학년 석차/인원 (상위 %)</b>. 시험 석차는 「오른·내린 학생」·개별 상담 평균 줄과 같은 계산(그 시험 과목을 모두 본 학생끼리 석차백분율 평균 순)입니다. '+
-      '<b>합산 석차</b> = '+(combo?esc(combo.labels.join(' + '))+' 의 '+combo.n+'과목을 모두 넣은 석차 (모두 본 학생끼리)':'합칠 시험이 없습니다')+'. '+
-      '입학 인원과 시험 인원이 달라 <b>상위 %</b> 로 견줍니다 — 「입학 대비」 = 입학 → 합산 석차, 상위 %p · 등수 (<span class="du">▲ 오름</span> · <span class="dd">▼ 내림</span>). <b>줄을 누르면</b> 그 학생의 변화 그래프와 상담 제안이 아래에 열립니다. 정렬 단추를 <b>한 번 더 누르면</b> 차례가 거꾸로 바뀝니다 (▲ 오름차순 · ▼ 내림차순).</div>'+
+      '<b>'+trkCmbName(combo)+'</b> = '+(combo?esc(combo.labels.join(' + '))+' 의 '+combo.n+'과목을 모두 넣은 석차 (과목마다 석차백분율 → 평균 · 모두 본 학생끼리)':'합칠 시험이 없습니다')+'. '+
+      '입학 인원과 시험 인원이 달라 <b>상위 %</b> 로 견줍니다 — 「입학 대비」 = 입학 → '+trkCmbName(combo)+', 상위 %p · 등수 (<span class="du">▲ 오름</span> · <span class="dd">▼ 내림</span>). <b>줄을 누르면</b> 그 학생의 변화 그래프와 상담 제안이 아래에 열립니다. 정렬 단추를 <b>한 번 더 누르면</b> 차례가 거꾸로 바뀝니다 (▲ 오름차순 · ▼ 내림차순).</div>'+
     '<div class="tscroll tall" style="max-height:640px;"><table class="trk-tab">'+head+'<tbody>'+(body||'<tr><td colspan="'+(cols+1)+'" class="mut">해당하는 학생이 없습니다.</td></tr>')+'</tbody></table></div></div>';
   document.getElementById('trkBan').addEventListener('change',e=>{trkBan=e.target.value;trkOpen=null;renderTrack();});
   document.getElementById('trkNeed').addEventListener('change',e=>{trkOnlyNeed=e.target.checked;trkOpen=null;renderTrack();});
   document.getElementById('trkSort').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const v=b.getAttribute('data-s');if(v===trkSort)trkDir=-trkDir;else{trkSort=v;trkDir=(TRK_SORTS[v]||[0,1])[1];}renderTrack();});
   box.querySelector('tbody').addEventListener('click',e=>{if(e.target.closest('.trk-det'))return;const tr=e.target.closest('tr.trk-row');if(!tr)return;
     const k=tr.getAttribute('data-k');trkOpen=trkOpen===k?null:k;renderTrack();});
-  if(trkOpen){const r=list.find(x=>x.s.ban+'-'+x.s.num===trkOpen);if(r)trkDrawChart(r,slots);}
+  if(trkOpen){const r=list.find(x=>x.s.ban+'-'+x.s.num===trkOpen);if(r){trkDrawChart(r,slots);
+    if(!trkSubj||trkBases().indexOf(trkSubj)<0){trkSubj=trkBases()[0]||null;const b0=box.querySelector('#trkSubjSeg button');if(b0)b0.classList.add('on');}
+    trkSubjRender(r);
+    const sg=document.getElementById('trkSubjSeg');
+    if(sg)sg.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;trkSubj=b.getAttribute('data-b');
+      [...sg.children].forEach(x=>x.classList.toggle('on',x===b));trkSubjRender(r);});}}
 }
 // changeClass() 는 인자를 안 받고 반 고르기 칸의 값을 읽습니다 — 그 칸을 먼저 바꿔야 다른 반 학생으로 갑니다 (2026.12.13 고침)
 window.trkGo=async (c,n)=>{try{if(Number(c)!==Number(currentClass)){document.getElementById('class-select').value=c;await changeClass();}await selectStudent(n);}catch(e){}};
