@@ -5873,6 +5873,8 @@ function trkBuild(){
 }
 
 const trkTagHtml=t=>'<span class="trk-tag trk-'+t.c+'">'+esc(t.t)+'</span>';
+// 입학 칸 = 석차/인원 · 상위 % · **백분위 점수** (2026.12.16 사용자 요청 「입학성적에 백분위 점수도 같이」 — 시트 「입학성적」 의 「백분위 점수」 칸 그대로)
+function trkEntCell(x){return x?trkCell(x).replace(/<\/span>$/,'')+(x.score!=null?' · 백분위 '+tidyNum(x.score):'')+'</span>':'<span class="mut">-</span>';}
 function trkCell(x){return x?('<b>'+x.rank+'</b><span class="mut">/'+x.total+'</span><span class="cellsub">'+trkPct(x.top)+'</span>'):'<span class="mut">-</span>';}
 // 입학 대비 칸 — 상위 %p · 등수 (2026.11.24 사용자 요청 「퍼센트 옆에 등수도」). 등수 = 입학 석차 − 합산 석차 (+ = 올라감)
 function trkDelta(d,dr){if(d==null)return '<span class="dz">-</span>';const v=Math.round(d);
@@ -5885,7 +5887,7 @@ function trkCmbName(combo){return combo&&combo.fin?'1학년 최종 석차':'합�
 function trkDetailHtml(r,slots,combo){
   const L=[], fromTo=(a,b)=>trkPct(a)+' → '+trkPct(b);
   const cName=combo?trkCmbName(combo)+'('+combo.labels.join('+')+')':'합산 석차';
-  const entCmb=()=>'입학 때 '+r.ent.rank+'/'+r.ent.total+'등('+trkPct(r.ent.top)+') → '+cName+' '+r.cmb.rank+'/'+r.cmb.total+'등('+trkPct(r.cmb.top)+')';
+  const entCmb=()=>'입학 때 '+r.ent.rank+'/'+r.ent.total+'등('+trkPct(r.ent.top)+(r.ent.score!=null?' · 백분위 '+tidyNum(r.ent.score):'')+') → '+cName+' '+r.cmb.rank+'/'+r.cmb.total+'등('+trkPct(r.cmb.top)+')';
   const lastLabel=r.li>=0?slots[r.li].label:'';
   r.tags.forEach(t=>{
     if(t.k==='dropEnt')L.push([t,entCmb()+' — 입학 때보다 많이 내려갔습니다. 고등학교 공부 양·공부 방법에 적응했는지, 생활 습관(잠·휴대폰), 친구·가정의 어려움이 없는지 함께 확인해 보세요.']);
@@ -5950,7 +5952,7 @@ function trkDrawChart(r,slots){
   const vals=data.filter(v=>v!=null), lo=Math.max(0,Math.floor((Math.min(...vals)-10)/10)*10), hi=Math.min(100,Math.ceil((Math.max(...vals)+10)/10)*10);
   charts.trk=new Chart(el,{type:'line',data:{labels,datasets:[{label:'학년 석차 (상위 %)',data,borderColor:'#2563eb',backgroundColor:'#2563eb',tension:0,pointRadius:4,spanGaps:true}]},
     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},
-      tooltip:{callbacks:{label:c=>{const k=c.dataIndex, x=k===0?r.ent:r.ex[k-1];return x?(x.rank+'/'+x.total+'등 · '+trkPct(x.top)):'';}}}},
+      tooltip:{callbacks:{label:c=>{const k=c.dataIndex, x=k===0?r.ent:r.ex[k-1];return x?(x.rank+'/'+x.total+'등 · '+trkPct(x.top)+(k===0&&x.score!=null?' · 백분위 '+tidyNum(x.score):'')):'';}}}},
       scales:{y:{reverse:true,min:lo,max:hi,title:{display:true,text:'상위 % (위로 갈수록 좋음)',font:{family:'Pretendard',size:10}},ticks:{font:{family:'Pretendard'}}},
               x:{ticks:{font:{family:'Pretendard',size:10}}}}}});
 }
@@ -5968,11 +5970,11 @@ function renderTrack(){
   if(!trkEnt)note='<div class="notice">입학 성적이 아직 안 보입니다 — Apps Script 의 Code.gs 를 새 버전으로 배포하면 시트 「입학성적」 을 함께 읽습니다 (배포 → 배포 관리 → 연필 → 새 버전 → 배포). 지금은 내신 시험 석차만 나옵니다.</div>';
   else if(trkEnt.missing)note='<div class="notice">시트에서 「입학성적」 탭을 찾지 못했습니다 (탭 이름에 「입학」 이 들어가야 합니다). 지금은 내신 시험 석차만 나옵니다.</div>';
   const cols=5+slots.length;
-  const head='<thead><tr><th class="name">학번 (이름)</th><th>반</th><th>입학 석차</th>'+slots.map(s=>'<th>'+esc(s.label)+'</th>').join('')+
+  const head='<thead><tr><th class="name">학번 (이름)</th><th>반</th><th>입학 석차<br><span class="mut">백분위 점수</span></th>'+slots.map(s=>'<th>'+esc(s.label)+'</th>').join('')+
     '<th>'+trkCmbName(combo)+'<br><span class="mut">'+(combo?esc(combo.labels.join(' + ')):'-')+'</span></th>'+
     '<th>입학 대비<br><span class="mut">'+trkCmbName(combo)+'</span></th><th class="txt">상담 필요</th></tr></thead>';
   const body=list.map(r=>{const k=r.s.ban+'-'+r.s.num, open=trkOpen===k;
-    return '<tr class="trk-row'+(open?' on':'')+'" data-k="'+k+'"><td class="name">'+hak(r.s)+' '+esc(r.s.name)+(isDropped(r.s.ban,r.s.num)?DROP_TAG:'')+'</td><td>'+r.s.ban+'반</td><td>'+trkCell(r.ent)+'</td>'+
+    return '<tr class="trk-row'+(open?' on':'')+'" data-k="'+k+'"><td class="name">'+hak(r.s)+' '+esc(r.s.name)+(isDropped(r.s.ban,r.s.num)?DROP_TAG:'')+'</td><td>'+r.s.ban+'반</td><td>'+trkEntCell(r.ent)+'</td>'+
       r.ex.map(trkCell).map(c=>'<td>'+c+'</td>').join('')+'<td>'+trkCell(r.cmb)+'</td><td>'+trkDelta(r.dEnt,r.dRank)+'</td><td class="txt">'+(r.tags.length?r.tags.map(trkTagHtml).join(' '):'<span class="mut">-</span>')+'</td></tr>'+
       (open?'<tr class="trk-det"><td colspan="'+(cols+1)+'">'+trkDetailHtml(r,slots,combo)+'</td></tr>':'');}).join('');
   box.innerHTML='<div class="panel glass">'+
