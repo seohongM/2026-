@@ -5877,6 +5877,8 @@ const trkTagHtml=t=>'<span class="trk-tag trk-'+t.c+'">'+esc(t.t)+'</span>';
 function trkEntCell(x){return x?trkCell(x).replace(/<\/span>$/,'')+(x.score!=null?' · 백분위 '+tidyNum(x.score):'')+'</span>':'<span class="mut">-</span>';}
 function trkCell(x){return x?('<b>'+x.rank+'</b><span class="mut">/'+x.total+'</span><span class="cellsub">'+trkPct(x.top)+'</span>'):'<span class="mut">-</span>';}
 // 입학 대비 칸 — 상위 %p · 등수 (2026.11.24 사용자 요청 「퍼센트 옆에 등수도」). 등수 = 입학 석차 − 합산 석차 (+ = 올라감)
+// 입학 대비 칸 아랫줄 = 입학 등수 → 지금 등수 (2026.12.16 사용자 요청 「입학대비에서 현재 몇 등인지도」) — 지금 = 합산 석차(1학년 최종 석차) 칸과 같은 값
+function trkNowRank(r){return (r.ent&&r.cmb)?'<span class="cellsub mut">입학 '+r.ent.rank+'등 → 지금 '+r.cmb.rank+'등</span>':'';}
 function trkDelta(d,dr){if(d==null)return '<span class="dz">-</span>';const v=Math.round(d);
   const p=v===0?'<span class="dz">―</span>':'<span class="'+(v<0?'du':'dd')+'">'+(v<0?'▲':'▼')+Math.abs(v)+'%p</span>';
   const q=dr==null?'':(dr===0?'<span class="dz"> · ―</span>':'<span class="'+(dr>0?'du':'dd')+'"> · '+(dr>0?'▲':'▼')+Math.abs(dr)+'등</span>');
@@ -5975,7 +5977,7 @@ function renderTrack(){
     '<th>입학 대비<br><span class="mut">'+trkCmbName(combo)+'</span></th><th class="txt">상담 필요</th></tr></thead>';
   const body=list.map(r=>{const k=r.s.ban+'-'+r.s.num, open=trkOpen===k;
     return '<tr class="trk-row'+(open?' on':'')+'" data-k="'+k+'"><td class="name">'+hak(r.s)+' '+esc(r.s.name)+(isDropped(r.s.ban,r.s.num)?DROP_TAG:'')+'</td><td>'+r.s.ban+'반</td><td>'+trkEntCell(r.ent)+'</td>'+
-      r.ex.map(trkCell).map(c=>'<td>'+c+'</td>').join('')+'<td>'+trkCell(r.cmb)+'</td><td>'+trkDelta(r.dEnt,r.dRank)+'</td><td class="txt">'+(r.tags.length?r.tags.map(trkTagHtml).join(' '):'<span class="mut">-</span>')+'</td></tr>'+
+      r.ex.map(trkCell).map(c=>'<td>'+c+'</td>').join('')+'<td>'+trkCell(r.cmb)+'</td><td>'+trkDelta(r.dEnt,r.dRank)+trkNowRank(r)+'</td><td class="txt">'+(r.tags.length?r.tags.map(trkTagHtml).join(' '):'<span class="mut">-</span>')+'</td></tr>'+
       (open?'<tr class="trk-det"><td colspan="'+(cols+1)+'">'+trkDetailHtml(r,slots,combo)+'</td></tr>':'');}).join('');
   box.innerHTML='<div class="panel glass">'+
     '<div class="rhead grade-head"><div class="who" style="font-size:23px;">학생 추적 관찰 <small>입학 → 내신 시험마다 학년 석차</small></div>'+
