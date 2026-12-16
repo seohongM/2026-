@@ -2047,13 +2047,24 @@ const MV_FLAT = {
     row:  'hover:border-slate-300 hover:bg-slate-50'
 };
 
+/**
+ * 숫자 글자. digits 가 MV_HALF(-1) 이면 **0.5 를 그대로** (157.5 → 「157.5」, 186 → 「186」)
+ * (2026.12.16 사용자 신고 — 모의 총점 157.5·186 이 「158 → 186」 인데 변화는 「▲ 29」 처럼 따로 반올림돼 안 맞았음 → 「0.5 그대로 보이기」 고름)
+ */
+const MV_HALF = -1;
+function mvFmt(v, digits) {
+    if (digits !== MV_HALF) return Number(v).toFixed(digits);
+    const r = Math.round(Number(v) * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
+
 /** 화살표가 붙은 변화량 한 조각. 값이 클수록 좋아진 것입니다. */
 function mvDelta(v, digits, unit) {
     if (v === null || v === undefined || !isFinite(v)) return '';
     const cls  = v === 0 ? 'text-slate-400' : (v > 0 ? 'text-emerald-600' : 'text-rose-600');
     const mark = v === 0 ? '–' : (v > 0 ? '▲' : '▼');
     return '<span class="' + cls + ' font-extrabold">' + mark + ' ' +
-           Math.abs(v).toFixed(digits) + unit + '</span>';
+           mvFmt(Math.abs(v), digits) + unit + '</span>';
 }
 
 function mvPanel(title, sub, side, rows, emptyMsg) {
@@ -2102,7 +2113,7 @@ function mvFitScroll() {
 
 /** 한 칸 : 「이름표 전값 → 후값」 */
 function mvCell(label, a, b, digits, suffix) {
-    const f = v => (v === null || v === undefined || !isFinite(v)) ? '-' : Number(v).toFixed(digits);
+    const f = v => (v === null || v === undefined || !isFinite(v)) ? '-' : mvFmt(v, digits);
     return '<span><span class="text-slate-400">' + label + '</span> ' +
            f(a) + ' <span class="text-slate-300">→</span> ' +
            '<span class="text-slate-700 font-bold">' + f(b) + '</span>' + (suffix || '') + '</span>';
@@ -2181,8 +2192,8 @@ function renderMovers() {
 
         const mRow = r => ({
             n: r.n, nm: r.nm,
-            headline: mvDelta(r.dScore, 0, ' 점'),
-            detail: mvCell('총점', r.mv.score1, r.mv.score2, 0, '점') +
+            headline: mvDelta(r.dScore, MV_HALF, ' 점'),
+            detail: mvCell('총점', r.mv.score1, r.mv.score2, MV_HALF, '점') +
                     mvCell('평균등급', r.mv.grade1, r.mv.grade2, 2, '') +
                     '<span class="text-slate-300">' + r.mv.n + '과목</span>'
         });
